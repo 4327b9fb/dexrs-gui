@@ -41,6 +41,43 @@ let sessionPrefix = ""; // 当前包前缀（点分）
 let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
 let curDescriptor = "";
 
+// ---------- 方法级面包屑（smali .method 行同步 + 点击回跳） ----------
+let curMethod: { name: string; line: number } | null = null;
+
+function methodAtLine(i: number): { name: string; line: number } | null {
+  for (let k = i; k >= 0; k--) {
+    const m = curLines[k]?.match(/^\s*\.method\s+(?:[^\s]+\s+)*([\w$<>]+)\s*\(/);
+    if (m) return { name: m[1], line: k };
+  }
+  return null;
+}
+
+function updateMethodCrumb(): void {
+  const path = el<HTMLElement>("nav-crumb-path");
+  const old = path.querySelector(".crumb-method");
+  if (curMethod) {
+    if (old) old.remove();
+    const sep = document.createElement("span");
+    sep.className = "crumb-sep";
+    sep.textContent = "/";
+    const crumb = document.createElement("span");
+    crumb.className = "crumb link crumb-method";
+    crumb.textContent = curMethod.name;
+    crumb.title = `@line ${curMethod.line + 1}`;
+    crumb.addEventListener("click", () => {
+      ensureCodeChunk(chunkOfLine(curMethod!.line));
+      const lineEl = el<HTMLElement>("browser-code").querySelector(
+        `.code-line[data-i="${curMethod!.line}"]`,
+      );
+      lineEl?.scrollIntoView({ block: "start" });
+    });
+    path.appendChild(sep);
+    path.appendChild(crumb);
+  } else {
+    old?.remove();
+  }
+}
+
 // ---------- 光标符号联动高亮（点击行内 token，同值行高亮） ----------
 let hlToken = "";
 
@@ -1798,6 +1835,10 @@ function renderCodeView(): void {
 
 function resetCodeView(): void {
   hlToken = "";
+  curMethod = null;
+  if (el<HTMLElement>("nav-crumb-path").querySelector(".crumb-method")) {
+    el<HTMLElement>("nav-crumb-path").querySelector(".crumb-method")!.remove();
+  }
   searchHits = [];
   curHit = -1;
   el<HTMLElement>("code-search-count").textContent = "";
@@ -2697,6 +2738,8 @@ export function wireBrowser(): void {
       return;
     }
     const tok = extractHlToken(curLines[Number(line.dataset.i)] ?? "");
+    curMethod = curLang === "smali" ? methodAtLine(Number(line.dataset.i)) : null;
+    updateMethodCrumb();
     if (!tok || tok === hlToken) {
       setHlToken(null);
       return;
