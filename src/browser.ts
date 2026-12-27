@@ -642,6 +642,31 @@ function bindXrefRows(infoEl: HTMLElement): void {
   }
 }
 
+// ---------- xref 分组芯片（按 kind 过滤，客户端侧） ----------
+function xrefKindChipsHtml(kinds: { kind: string; count: number }[]): string {
+  if (kinds.length <= 1) return "";
+  return `<div class="chiprow" id="xref-chips">` +
+    `<button type="button" class="chip on" data-kind="">${t("xref.all")} (${kinds.reduce((a, k) => a + k.count, 0)})</button>` +
+    kinds.map((k) => `<button type="button" class="chip" data-kind="${k.kind}">${k.kind} (${k.count})</button>`).join("") +
+    `</div>`;
+}
+
+function wireXrefChips(infoEl: HTMLElement): void {
+  const chips = infoEl.querySelectorAll<HTMLButtonElement>("#xref-chips .chip");
+  if (!chips.length) return;
+  chips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      chips.forEach((c) => c.classList.remove("on"));
+      chip.classList.add("on");
+      const kind = chip.dataset.kind ?? "";
+      infoEl.querySelectorAll<HTMLElement>("#xref-rows .xref-row").forEach((row) => {
+        const rowKind = row.querySelector(".xref-kind")?.textContent ?? "";
+        row.style.display = !kind || rowKind === kind ? "" : "none";
+      });
+    });
+  });
+}
+
 async function renderXrefs(): Promise<void> {
   const infoEl = el<HTMLElement>("browser-info");
   const rows: [string, string][] = [
@@ -660,8 +685,14 @@ async function renderXrefs(): Promise<void> {
     xrefState = null;
     /* xref 失败不影响概要展示 */
   }
+  const kindCounts = new Map<string, number>();
+  for (const x of xrefs) {
+    const k = x.kind ?? "?";
+    kindCounts.set(k, (kindCounts.get(k) ?? 0) + 1);
+  }
+  const kinds = [...kindCounts.entries()].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count);
   const xrefHtml = xrefs.length
-    ? `<div id="xref-rows">${xrefs.map(xrefRowHtml).join("")}</div>`
+    ? xrefKindChipsHtml(kinds) + `<div id="xref-rows">${xrefs.map(xrefRowHtml).join("")}</div>`
     : `<div id="xref-rows"><p class="hint">${t("browser.xrefNone")}</p></div>`;
   infoEl.innerHTML =
     `<div class="xref-head">` +
@@ -677,6 +708,7 @@ async function renderXrefs(): Promise<void> {
     `<details class="outline-box" id="string-sites"><summary class="info-k">${t("search.strings")}</summary></details>` +
     xrefHtml;
   addXrefMore(infoEl);
+  wireXrefChips(infoEl);
   for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-dir")) {
     b.addEventListener("click", () => {
       xrefDir = b.dataset.d ?? "to";

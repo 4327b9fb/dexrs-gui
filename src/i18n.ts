@@ -87,6 +87,7 @@ const ZH: Record<string, string> = {
   "ov.goCode": "打开代码",
   "ov.goEval": "跑 eval",
   "ov.goAgent": "Agent / MCP",
+  "xref.all": "全部",
   "view.agent": "Agent / MCP",
   "home.openApk": "📦 打开 APK / DEX",
   "home.openDir": "浏览输出目录",
