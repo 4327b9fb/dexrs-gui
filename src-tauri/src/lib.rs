@@ -1,3 +1,4 @@
+mod artifacts;
 mod binary;
 mod browser;
 mod session;
@@ -45,6 +46,7 @@ pub fn run() {
             session::session_request,
             session::session_notify,
             session::session_close,
+            artifacts::save_eval_artifact,
         ])
         .run(tauri::generate_context!())
         .expect("error while running dexrs-gui");

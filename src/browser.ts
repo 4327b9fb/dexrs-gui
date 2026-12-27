@@ -4,6 +4,7 @@
 //! 数据来源是向导任务（export / decompile / disasm -o 目录）或手动选择的目录。
 
 import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n";
 
@@ -712,6 +713,30 @@ async function showManifest(): Promise<void> {
   }
 }
 
+interface EvalArtifactItem {
+  kind?: string;
+  path?: string;
+  size?: number | string;
+  base64?: string;
+  base64_truncated?: boolean;
+}
+
+interface EvalEventItem {
+  kind?: string;
+  target?: string;
+  detail?: string;
+  body_size?: number | string;
+}
+
+interface EvalMissingEnvItem {
+  kind?: string;
+  class?: string;
+  name?: string;
+  descriptor?: string;
+  reason?: string;
+  suggested_mock?: string;
+}
+
 interface EvalReport {
   status?: string;
   value?: unknown;
@@ -721,7 +746,9 @@ interface EvalReport {
   trace?: unknown[];
   mutatedStatics?: unknown[];
   fuelUsed?: string | number;
-  missing_env?: unknown[];
+  missing_env?: EvalMissingEnvItem[];
+  captured_artifacts?: EvalArtifactItem[];
+  captured_events?: EvalEventItem[];
 }
 
 async function ensureEvalSession(): Promise<string> {
@@ -756,8 +783,140 @@ function renderEvalReport(rep: EvalReport): string {
     for (const t of rep.trace.slice(0, 40)) lines.push(`  ${JSON.stringify(t)}`);
     if (rep.trace.length > 40) lines.push(`  … +${rep.trace.length - 40}`);
   }
-  if (rep.missing_env?.length) lines.push("", `missing_env: ${JSON.stringify(rep.missing_env)}`);
+  if (rep.missing_env?.length) {
+    lines.push("", `missing_env (${rep.missing_env.length}):`);
+    for (const m of rep.missing_env) {
+      lines.push(`  [${m.kind ?? "?"}] ${m.class ?? ""} -> ${m.name ?? ""}${m.reason ? ` — ${m.reason}` : ""}`);
+    }
+  }
   return lines.join("\n");
+}
+
+/** 产物 / 事件 / 建议打桩 的交互区（DOM 构建，避免 JSON 转义问题） */
+function renderEvalExtras(rep: EvalReport): void {
+  const box = el<HTMLElement>("eval-extras");
+  box.innerHTML = "";
+
+  // missing_env → 建议打桩一键填入
+  const envs = rep.missing_env ?? [];
+  if (envs.length) {
+    const d = document.createElement("details");
+    d.className = "outline-box";
+    const sum = document.createElement("summary");
+    sum.textContent = `${t("eval.fillMock")} · ${envs.length}`;
+    d.appendChild(sum);
+    for (const m of envs) {
+      const row = document.createElement("div");
+      row.className = "eval-mock-row";
+      const label = document.createElement("span");
+      label.className = "mono hint";
+      label.textContent = `${m.class ?? ""} -> ${m.name ?? ""}`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ghost-btn small";
+      btn.textContent = t("eval.fillMock");
+      if (m.suggested_mock) {
+        btn.addEventListener("click", () => {
+          const ta = el<HTMLTextAreaElement>("eval-mocks");
+          let arr: unknown[] = [];
+          try {
+            const cur = JSON.parse(ta.value || "[]") as unknown;
+            if (Array.isArray(cur)) arr = cur;
+          } catch {
+            /* 覆盖无效内容 */
+          }
+          try {
+            const sug = JSON.parse(m.suggested_mock ?? "") as unknown;
+            if (sug && typeof sug === "object") arr.push(sug);
+          } catch {
+            arr.push({ raw: m.suggested_mock });
+          }
+          ta.value = JSON.stringify(arr, null, 2);
+          btn.textContent = t("eval.mockFilled");
+        });
+      } else {
+        btn.disabled = true;
+      }
+      row.append(label, btn);
+      d.appendChild(row);
+    }
+    box.appendChild(d);
+  }
+
+  // artifacts
+  const arts = rep.captured_artifacts ?? [];
+  if (arts.length) {
+    const d = document.createElement("details");
+    d.className = "outline-box";
+    d.open = true;
+    const sum = document.createElement("summary");
+    sum.textContent = `${t("eval.artifacts")} · ${arts.length}`;
+    d.appendChild(sum);
+    for (const a of arts) {
+      const row = document.createElement("div");
+      row.className = "eval-mock-row";
+      const label = document.createElement("span");
+      label.className = "mono hint";
+      label.textContent = `${a.kind ?? "?"} · ${a.path ?? "?"} · ${String(a.size ?? "?")}B`;
+      row.appendChild(label);
+      if (a.base64) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ghost-btn small";
+        btn.textContent = t("eval.save");
+        btn.addEventListener("click", () => {
+          void (async () => {
+            try {
+              const suggested = (a.path ?? "artifact.bin").split("/").pop() || "artifact.bin";
+              const target = await save({
+                title: t("eval.save"),
+                defaultPath: suggested,
+              });
+              if (!target) return;
+              const bin = atob(a.base64 ?? "");
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              await invoke("save_eval_artifact", { path: target, bytes: Array.from(bytes) });
+              btn.textContent = t("eval.saved");
+            } catch (err) {
+              box.insertAdjacentHTML("beforeend", `<p class="hint">${t("eval.saveFail", { err: String(err) })}</p>`);
+            }
+          })();
+        });
+        row.appendChild(btn);
+      } else if (a.base64_truncated) {
+        const note = document.createElement("span");
+        note.className = "hint";
+        note.textContent = t("eval.truncatedB64");
+        row.appendChild(note);
+      }
+      d.appendChild(row);
+    }
+    box.appendChild(d);
+  }
+
+  // events 摘要
+  const evs = rep.captured_events ?? [];
+  if (evs.length) {
+    const d = document.createElement("details");
+    d.className = "outline-box";
+    const sum = document.createElement("summary");
+    sum.textContent = `${t("eval.events")} · ${evs.length}`;
+    d.appendChild(sum);
+    for (const ev of evs.slice(0, 30)) {
+      const row = document.createElement("div");
+      row.className = "hint mono";
+      row.textContent = `[${ev.kind ?? "?"}] ${ev.target ?? ""} ${ev.detail ?? ""}${ev.body_size ? ` (${String(ev.body_size)}B)` : ""}`;
+      d.appendChild(row);
+    }
+    if (evs.length > 30) {
+      const more = document.createElement("p");
+      more.className = "hint";
+      more.textContent = `… +${evs.length - 30}`;
+      d.appendChild(more);
+    }
+    box.appendChild(d);
+  }
 }
 
 async function runEval(): Promise<void> {
@@ -826,8 +985,10 @@ async function runEval(): Promise<void> {
       180_000,
     );
     out.textContent = renderEvalReport(rep);
+    renderEvalExtras(rep);
   } catch (err) {
     out.textContent = `${t("browser.loadFail", { err: String(err) })}`;
+    renderEvalExtras({});
   }
 }
 

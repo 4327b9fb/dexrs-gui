@@ -52,8 +52,10 @@
 - [ ] 大 APK 性能：虚拟滚动 + 服务端分页（参考 dexrs LSP 的符号索引与惰性反编译缓存）
 - [ ] 入口：向导执行 decompile/export 后一键「在浏览器中查看」
 
-## 🧭 阶段四 · 沙箱求值深化（待排）
-- [ ] JS 脚本（`--script`）编辑与运行、产物（artifacts）浏览
+## 🚧 阶段四 · 沙箱求值深化（进行中，edbff72）
+- [x] eval 产物/事件浏览：captured_artifacts（kind/path/size，base64 内联可保存至本地）+ captured_events 摘要；missing_env 建议打桩一键填入编辑器
+- [x] 修复：Windows 下 dexrs 版本检测与 tar 解压闪烁命令行窗口（CREATE_NO_WINDOW）
+- [ ] JS 脚本（`--script`）：LSP eval 不支持 script 参数（CLI 专属），需评估走 CLI 桥接或等 dexrs 服务端支持
 - [ ] `unpack` 报告（unpack-report.json）结构化展示
 
 ## 🧰 工程化

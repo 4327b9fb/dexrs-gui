@@ -1257,3 +1257,18 @@ select:focus {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+.eval-mock-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.eval-mock-row .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

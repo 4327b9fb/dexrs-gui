@@ -48,11 +48,11 @@ fn find_in_path() -> Option<PathBuf> {
 }
 
 fn version_of(bin: &Path) -> Option<String> {
-    let out = Command::new(bin)
-        .arg("--version")
-        .output()
-        .ok()?
-        .stdout;
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version");
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?.stdout;
     let s = String::from_utf8_lossy(&out);
     let line = s.lines().next().unwrap_or("").trim().to_string();
     if line.is_empty() {
@@ -385,13 +385,16 @@ fn download_impl(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<Detection, S
     }
     // 解压（Linux/macOS 为 tar.gz；Windows 资产同样可用系统自带 bsdtar 处理）
     emit_dl(&app, "extract", "解压中…", total, total);
-    let status = Command::new("tar")
-        .args([
-            "-xf",
-            &archive_path.display().to_string(),
-            "-C",
-            &bin_dir.display().to_string(),
-        ])
+    let mut cmd = Command::new("tar");
+    cmd.args([
+        "-xf",
+        &archive_path.display().to_string(),
+        "-C",
+        &bin_dir.display().to_string(),
+    ]);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let status = cmd
         .status()
         .map_err(|e| format!("调用 tar 失败：{e}"))?;
     if !status.success() {
