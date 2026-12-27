@@ -1,0 +1,434 @@
+//! 代码浏览器（阶段二 · 本地导出目录浏览）
+//!
+//! 三栏布局：类树（可折叠 details） | 代码视图（行号 / 语法高亮 / 查找 / 分块渲染） | 信息与静态概要。
+//! 数据来源是向导任务（export / decompile / disasm -o 目录）或手动选择的目录。
+
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { t } from "./i18n";
+
+interface TreeEntry {
+  path: string;
+  size: number;
+}
+interface TextFile {
+  content: string;
+  truncated: boolean;
+  size: number;
+}
+
+const ROOT_KEY = "dexrs-gui.browserRoot";
+const RENDER_CHUNK = 1500; // 分块渲染行数
+
+let root = "";
+let entries: TreeEntry[] = [];
+let loaded = false;
+
+// 当前打开文件的状态
+let curLines: string[] = [];
+let curLang = "plain";
+let rendered = 0;
+let searchHits: number[] = []; // 命中行号
+let curHit = -1;
+
+function el<T extends HTMLElement>(id: string): T {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`missing #${id}`);
+  return e as T;
+}
+function fmtSize(bytes: number): string {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+// ---------- 语法高亮（按行，转义后按语言关键字包 span） ----------
+
+const JAVA_KW =
+  /\b(package|import|public|private|protected|static|final|class|interface|enum|extends|implements|abstract|void|int|long|short|byte|char|boolean|float|double|return|new|this|super|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|throws|null|true|false|instanceof|synchronized|volatile|transient)\b/g;
+const SMALI_KW =
+  /(^|\s)(\.class|\.super|\.source|\.field|\.method|\.end\s?(method|field|class|annotation)|\.annotation|\.locals|\.param|invoke-\w+|return-\w+|goto|new-instance|sget-\w+|iget-\w+|iput-\w+|const(-\/16|-\/4|-\/high16)?|move(-result|-exception|\w+)?|check-cast|instance-of|array-length|throw|nop)(?=\s|$)/g;
+
+function esc(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function langOf(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".smali")) return "smali";
+  if (lower.endsWith(".java")) return "java";
+  if (lower.endsWith(".kt") || lower.endsWith(".kts")) return "java";
+  if (lower.endsWith(".xml")) return "xml";
+  if (lower.endsWith(".json")) return "json";
+  return "plain";
+}
+
+function highlightLine(line: string, lang: string): string {
+  const html = esc(line);
+  if (lang === "java") {
+    return html
+      .replace(/(&quot;|')(?:[^\\\n]|\\.)*?\1/g, (m) => `<span class="tok-str">${m}</span>`)
+      .replace(/\/\/.*$/, (m) => `<span class="tok-cmt">${m}</span>`)
+      .replace(JAVA_KW, '<span class="tok-kw">$1</span>')
+      .replace(/\b(0x[0-9a-fA-F]+|\d+(\.\d+)?[fFdDlL]?)\b/g, '<span class="tok-num">$1</span>');
+  }
+  if (lang === "smali") {
+    return html
+      .replace(/^(\s*)([#;].*)$/, (_m, sp: string, c: string) => `${sp}<span class="tok-cmt">${c}</span>`)
+      .replace(SMALI_KW, (_m: string, pre: string, kw: string) => `${pre}<span class="tok-kw">${kw}</span>`)
+      .replace(/(\s)([vp]\d+)\b/g, '$1<span class="tok-reg">$2</span>')
+      .replace(/(^\s*L[\w$/-]*;)/g, '<span class="tok-str">$1</span>');
+  }
+  if (lang === "xml") {
+    return html
+      .replace(/&lt;!--.*?--&gt;/g, (m) => `<span class="tok-cmt">${m}</span>`)
+      .replace(/(&lt;\/?)([\w:.-]+)/g, '$1<span class="tok-kw">$2</span>');
+  }
+  if (lang === "json") {
+    return html
+      .replace(/"([^"\\]|\\.)*"(?=\s*:)/g, (m) => `<span class="tok-kw">${m}</span>`)
+      .replace(/(: )("([^"\\]|\\.)*")/g, '$1<span class="tok-str">$2</span>')
+      .replace(/\b(true|false|null)\b/g, '<span class="tok-num">$1</span>');
+  }
+  return html;
+}
+
+// ---------- 树渲染 ----------
+
+interface DirNode {
+  dirs: Map<string, DirNode>;
+  files: TreeEntry[];
+}
+
+function buildTree(list: TreeEntry[]): DirNode {
+  const rootNode: DirNode = { dirs: new Map(), files: [] };
+  for (const e of list) {
+    const parts = e.path.split("/");
+    let node = rootNode;
+    for (let i = 0; i < parts.length - 1; i++) {
+      let child = node.dirs.get(parts[i]);
+      if (!child) {
+        child = { dirs: new Map(), files: [] };
+        node.dirs.set(parts[i], child);
+      }
+      node = child;
+    }
+    node.files.push(e);
+  }
+  return rootNode;
+}
+
+function sortedDirs(node: DirNode): [string, DirNode][] {
+  return [...node.dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+function renderTree(filter: string): void {
+  const treeEl = el<HTMLElement>("browser-tree");
+  treeEl.innerHTML = "";
+  if (!loaded) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.empty")}</div>`;
+    return;
+  }
+  const f = filter.trim().toLowerCase();
+  const list = f ? entries.filter((e) => e.path.toLowerCase().includes(f)) : entries;
+  el<HTMLElement>("browser-root").textContent = root;
+  if (list.length === 0) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.noMatch")}</div>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  const top = document.createElement("div");
+  top.className = "tree-count hint";
+  top.textContent = t("browser.items", { n: String(list.length) });
+  frag.appendChild(top);
+
+  const node = buildTree(list);
+  const buildUl = (n: DirNode, depth: number): HTMLUListElement => {
+    const ul = document.createElement("ul");
+    ul.className = `tree-ul${depth === 0 ? " root" : ""}`;
+    for (const [name, child] of sortedDirs(n)) {
+      const li = document.createElement("li");
+      const details = document.createElement("details");
+      if (depth === 0 || f) details.open = true;
+      const summary = document.createElement("summary");
+      summary.textContent = `📁 ${name}`;
+      summary.className = "tree-dir";
+      details.appendChild(summary);
+      details.appendChild(buildUl(child, depth + 1));
+      li.appendChild(details);
+      ul.appendChild(li);
+    }
+    for (const file of n.files.slice().sort((a, b) => a.path.localeCompare(b.path))) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tree-file";
+      btn.textContent = file.path.split("/").pop() ?? file.path;
+      btn.title = file.path;
+      btn.dataset.path = file.path;
+      btn.addEventListener("click", () => {
+        void openFile(file.path);
+      });
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+    return ul;
+  };
+  frag.appendChild(buildUl(node, 0));
+  treeEl.appendChild(frag);
+}
+
+// ---------- 代码渲染（行号 + 分块） ----------
+
+function appendCodeChunk(): void {
+  const codeEl = el<HTMLElement>("browser-code");
+  const end = Math.min(rendered + RENDER_CHUNK, curLines.length);
+  const frag = document.createDocumentFragment();
+  for (let i = rendered; i < end; i++) {
+    const div = document.createElement("div");
+    div.className = "code-line";
+    div.dataset.i = String(i);
+    const ln = document.createElement("span");
+    ln.className = "ln";
+    ln.textContent = String(i + 1);
+    const lc = document.createElement("span");
+    lc.className = "lc";
+    lc.innerHTML = highlightLine(curLines[i], curLang) || "&nbsp;";
+    div.append(ln, lc);
+    frag.appendChild(div);
+  }
+  const more = codeEl.querySelector(".code-more");
+  if (more) more.remove();
+  codeEl.appendChild(frag);
+  rendered = end;
+  if (rendered < curLines.length) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "code-more ghost-btn small";
+    btn.textContent = t("browser.showMore", { n: String(curLines.length - rendered) });
+    btn.addEventListener("click", () => appendCodeChunk());
+    codeEl.appendChild(btn);
+  }
+}
+
+function resetCodeView(): void {
+  el<HTMLElement>("browser-code").innerHTML = "";
+  rendered = 0;
+  searchHits = [];
+  curHit = -1;
+  el<HTMLElement>("code-search-count").textContent = "";
+  (el<HTMLInputElement>("code-search") as HTMLInputElement).value = "";
+}
+
+// ---------- 文件内查找 ----------
+
+function runSearch(): void {
+  const q = (el<HTMLInputElement>("code-search") as HTMLInputElement).value;
+  const countEl = el<HTMLElement>("code-search-count");
+  if (!q || !curLines.length) {
+    searchHits = [];
+    curHit = -1;
+    countEl.textContent = "";
+    return;
+  }
+  const needle = q.toLowerCase();
+  searchHits = [];
+  for (let i = 0; i < curLines.length; i++) {
+    if (curLines[i].toLowerCase().includes(needle)) searchHits.push(i);
+  }
+  if (searchHits.length === 0) {
+    countEl.textContent = "0 / 0";
+    curHit = -1;
+    return;
+  }
+  curHit = 0;
+  updateSearchPos();
+}
+
+function updateSearchPos(): void {
+  const countEl = el<HTMLElement>("code-search-count");
+  if (searchHits.length === 0 || curHit < 0) {
+    countEl.textContent = "";
+    return;
+  }
+  countEl.textContent = `${curHit + 1} / ${searchHits.length}`;
+  const target = curLines.length - rendered > 0 && searchHits[curHit] >= rendered
+    ? null
+    : searchHits[curHit];
+  // 若命中行尚未渲染，先补渲染到该行
+  if (target === null || searchHits[curHit] >= rendered) {
+    while (rendered <= searchHits[curHit] && rendered < curLines.length) {
+      appendCodeChunk();
+    }
+  }
+  const lineEl = el<HTMLElement>("browser-code").querySelector(
+    `.code-line[data-i="${searchHits[curHit]}"]`,
+  );
+  if (lineEl) {
+    lineEl.scrollIntoView({ block: "center" });
+    lineEl.classList.add("search-hit");
+    setTimeout(() => lineEl.classList.remove("search-hit"), 1200);
+  }
+}
+
+function searchStep(delta: number): void {
+  if (searchHits.length === 0) return;
+  curHit = (curHit + delta + searchHits.length) % searchHits.length;
+  updateSearchPos();
+}
+
+// ---------- 静态概要（右栏） ----------
+
+function computeStats(rel: string, tf: TextFile, lang: string): [string, string][] {
+  const rows: [string, string][] = [
+    [t("browser.file"), rel.split("/").pop() ?? rel],
+    [t("browser.type"), lang],
+    [t("browser.size"), fmtSize(tf.size)],
+    [t("browser.lines"), String(curLines.length)],
+  ];
+  if (lang === "smali") {
+    const cls = curLines.find((l) => /^\.class\s/.test(l.trim()));
+    const sup = curLines.find((l) => /^\.super\s/.test(l.trim()));
+    const methods = curLines.filter((l) => /^\s*\.method\s/.test(l)).length;
+    const fields = curLines.filter((l) => /^\s*\.field\s/.test(l)).length;
+    if (cls) {
+      const m = cls.trim().match(/L([^;]+);/);
+      if (m) rows.push([t("browser.stats.class"), m[1].split("/").pop() ?? m[1]]);
+    }
+    if (sup) {
+      const m = sup.trim().match(/L([^;]+);/);
+      if (m) rows.push([t("browser.stats.super"), m[1].split("/").pop() ?? m[1]]);
+    }
+    rows.push([t("browser.stats.methods"), String(methods)]);
+    rows.push([t("browser.stats.fields"), String(fields)]);
+  } else if (lang === "java") {
+    const pkg = curLines.find((l) => /^\s*package\s/.test(l));
+    if (pkg) rows.push([t("browser.stats.package"), pkg.replace(/^\s*package\s+/, "").replace(/;.*$/, "")]);
+    const decl = curLines.find((l) => /\b(class|interface|enum)\s+\w+/.test(l));
+    if (decl) {
+      const m = decl.match(/\b(class|interface|enum)\s+(\w+)/);
+      if (m) rows.push([t("browser.stats.class"), m[2]]);
+    }
+  }
+  return rows;
+}
+
+// ---------- 文件加载 ----------
+
+async function openFile(rel: string): Promise<void> {
+  for (const b of el<HTMLElement>("browser-tree").querySelectorAll(".tree-file.active")) {
+    b.classList.remove("active");
+  }
+  const active = el<HTMLElement>("browser-tree").querySelector(
+    `.tree-file[data-path="${CSS.escape(rel)}"]`,
+  );
+  if (active) active.classList.add("active");
+
+  const abs = `${root.replace(/[\\/]+$/, "")}/${rel}`;
+  const codeEl = el<HTMLElement>("browser-code");
+  let tf: TextFile;
+  try {
+    tf = await invoke<TextFile>("read_source_file", { path: abs });
+  } catch (err) {
+    codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
+    el<HTMLElement>("browser-info").innerHTML = "";
+    return;
+  }
+  curLang = langOf(rel);
+  curLines = tf.content.split("\n");
+  if (tf.truncated) curLines.push(`… ${t("browser.truncated")}`);
+  resetCodeView();
+  appendCodeChunk();
+  renderInfo(rel, tf);
+}
+
+function renderInfo(rel: string, tf: TextFile): void {
+  const rows = computeStats(rel, tf, curLang);
+  el<HTMLElement>("browser-info").innerHTML =
+    rows
+      .map(
+        ([k, v]) =>
+          `<div class="info-row"><span class="info-k">${k}</span><span class="info-v mono">${v}</span></div>`,
+      )
+      .join("") + (tf.truncated ? `<p class="hint warn-hint">${t("browser.truncated")}</p>` : "");
+}
+
+function treeEl(): HTMLElement {
+  return el<HTMLElement>("browser-tree");
+}
+
+function showEmptyCode(): void {
+  el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.noSelection")}</span>`;
+  el<HTMLElement>("browser-info").innerHTML = "";
+}
+
+// ---------- 入口 ----------
+
+async function pickAndLoad(): Promise<void> {
+  const picked = await open({ directory: true, multiple: false });
+  if (!picked) return;
+  await loadRoot(picked as string);
+}
+
+export async function loadRoot(dir: string): Promise<void> {
+  root = dir.replace(/[\\/]+$/, "");
+  try {
+    entries = await invoke<TreeEntry[]>("list_source_tree", { root });
+    loaded = true;
+    try {
+      localStorage.setItem(ROOT_KEY, root);
+    } catch {
+      /* ignore */
+    }
+    el<HTMLElement>("browser-root").textContent = root;
+    renderTree(el<HTMLInputElement>("browser-filter").value);
+    resetCodeView();
+    showEmptyCode();
+  } catch (err) {
+    loaded = false;
+    el<HTMLElement>("browser-root").textContent = "";
+    treeEl().innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
+  }
+}
+
+/** 打开上次的目录（有记录时）；返回是否自动加载 */
+export async function openLastIfAny(): Promise<boolean> {
+  try {
+    const saved = localStorage.getItem(ROOT_KEY);
+    if (saved) {
+      await loadRoot(saved);
+      return loaded;
+    }
+  } catch {
+    /* ignore */
+  }
+  loaded = false;
+  renderTree("");
+  showEmptyCode();
+  el<HTMLElement>("browser-root").textContent = "";
+  return false;
+}
+
+export function wireBrowser(): void {
+  el<HTMLButtonElement>("btn-open-export").addEventListener("click", () => void pickAndLoad());
+  el<HTMLInputElement>("browser-filter").addEventListener("input", (e) => {
+    renderTree((e.target as HTMLInputElement).value);
+  });
+  el<HTMLInputElement>("code-search").addEventListener("input", runSearch);
+  el<HTMLInputElement>("code-search").addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") searchStep(e.shiftKey ? -1 : 1);
+  });
+  el<HTMLButtonElement>("code-search-next").addEventListener("click", () => searchStep(1));
+  el<HTMLButtonElement>("code-search-prev").addEventListener("click", () => searchStep(-1));
+  renderTree("");
+  showEmptyCode();
+}
+
+/** 任务完成后用输出目录打开浏览器视图 */
+export async function openOutputDir(dir: string): Promise<void> {
+  await loadRoot(dir);
+  document.dispatchEvent(new CustomEvent("dexrs-gui:switch-view", { detail: "browser" }));
+}

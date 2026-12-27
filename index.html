@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dexrs GUI</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand">
+          <span class="brand-mark">dx</span>
+          <span class="brand-name">Dexrs GUI</span>
+        </div>
+        <nav class="view-tabs" role="tablist">
+          <button id="tab-wizard" class="view-tab active" type="button" data-view="wizard" data-i18n="view.wizard"></button>
+          <button id="tab-browser" class="view-tab" type="button" data-view="browser" data-i18n="view.browser"></button>
+        </nav>
+        <div class="topbar-right">
+          <label class="lang-label" for="lang-select" data-i18n="lang.label"></label>
+          <select id="lang-select" aria-label="Language"></select>
+          <div id="bin-status" class="bin-status unknown" title="dexrs">dexrs</div>
+          <button id="btn-settings" class="ghost-btn" type="button" data-i18n="settings"></button>
+        </div>
+      </header>
+
+      <main id="layout">
+        <section id="browser-view" class="panel hidden">
+          <div id="browser-head">
+            <button id="btn-open-export" class="ghost-btn" type="button" data-i18n="browser.openDir"></button>
+            <span id="browser-root" class="hint mono"></span>
+            <input id="browser-filter" type="text" data-i18n-placeholder="browser.filter" autocomplete="off" />
+          </div>
+          <div id="browser-split">
+            <aside id="browser-tree" aria-label="class tree"></aside>
+            <div id="code-pane">
+              <div id="code-toolbar">
+                <input id="code-search" type="text" data-i18n-placeholder="browser.search" autocomplete="off" />
+                <span id="code-search-count" class="hint mono"></span>
+                <button id="code-search-prev" class="ghost-btn small" type="button" title="prev">&#8593;</button>
+                <button id="code-search-next" class="ghost-btn small" type="button" title="next">&#8595;</button>
+              </div>
+              <div id="browser-code" class="mono" tabindex="0"></div>
+            </div>
+            <aside id="browser-info"></aside>
+          </div>
+        </section>
+
+        <section id="wizard" class="panel">
+          <ol id="stepper" class="stepper">
+            <li data-step="1" class="active"><i>1</i><span data-i18n="step.file"></span></li>
+            <li data-step="2"><i>2</i><span data-i18n="step.cmd"></span></li>
+            <li data-step="3"><i>3</i><span data-i18n="step.params"></span></li>
+            <li data-step="4"><i>4</i><span data-i18n="step.run"></span></li>
+          </ol>
+
+          <!-- Step 1: file -->
+          <div id="step-1" class="step">
+            <h2 data-i18n="step1.title"></h2>
+            <div
+              id="dropzone"
+              class="dropzone"
+              role="button"
+              tabindex="0"
+              aria-label="APK / DEX"
+            >
+              <div id="dropzone-empty" class="dropzone-empty">
+                <div class="dropzone-icon">+</div>
+                <p data-i18n-html="step1.drop"></p>
+              </div>
+              <div id="dropzone-file" class="dropzone-file hidden">
+                <span id="file-name" class="file-name"></span>
+                <span id="file-size" class="file-size"></span>
+                <button id="btn-clear-file" class="ghost-btn small" type="button" data-i18n="step1.change"></button>
+              </div>
+            </div>
+            <div class="step-actions">
+              <button id="btn-to-step2" class="primary-btn" type="button" disabled data-i18n="step1.next"></button>
+            </div>
+          </div>
+
+          <!-- Step 2: command -->
+          <div id="step-2" class="step hidden">
+            <h2 data-i18n="step2.title"></h2>
+            <div id="command-grid" class="command-grid"></div>
+            <div class="step-actions">
+              <button id="btn-back-1" class="ghost-btn" type="button" data-i18n="step.prev"></button>
+              <button id="btn-to-step3" class="primary-btn" type="button" disabled data-i18n="step.next.params"></button>
+            </div>
+          </div>
+
+          <!-- Step 3: params -->
+          <div id="step-3" class="step hidden">
+            <h2 data-i18n="step3.title"></h2>
+            <div id="param-form" class="param-form"></div>
+            <details class="advanced">
+              <summary data-i18n="step3.advanced"></summary>
+              <textarea
+                id="extra-args"
+                class="mono"
+                rows="3"
+                data-i18n-placeholder="step3.advanced.ph"
+              ></textarea>
+              <p class="hint" data-i18n="step3.advanced.hint"></p>
+            </details>
+            <div class="step-actions">
+              <button id="btn-back-2" class="ghost-btn" type="button" data-i18n="step.prev"></button>
+              <button id="btn-to-step4" class="primary-btn" type="button" data-i18n="step.next.run"></button>
+            </div>
+          </div>
+
+          <!-- Step 4: run -->
+          <div id="step-4" class="step hidden">
+            <h2 data-i18n="step4.title"></h2>
+            <div class="cmdline-row">
+              <code id="cmdline" class="mono cmdline"></code>
+              <button id="btn-copy-cmd" class="ghost-btn small" type="button" data-i18n="run.copy"></button>
+            </div>
+            <div id="run-controls" class="run-controls">
+              <button id="btn-run" class="primary-btn" type="button" data-i18n="run.start"></button>
+              <button id="btn-cancel" class="danger-btn hidden" type="button" data-i18n="run.cancel"></button>
+              <span id="run-status" class="run-status"></span>
+            </div>
+            <pre id="run-log" class="mono run-log" aria-live="polite"></pre>
+            <div id="run-result" class="run-result hidden"></div>
+            <div class="step-actions">
+              <button id="btn-back-3" class="ghost-btn" type="button" data-i18n="step4.backParams"></button>
+              <button id="btn-restart" class="ghost-btn" type="button" data-i18n="step4.newTask"></button>
+            </div>
+          </div>
+        </section>
+
+        <aside id="sidebar" class="panel">
+          <div class="sidebar-head">
+            <h2 data-i18n="recent.title"></h2>
+            <button id="btn-clear-recent" class="ghost-btn small" type="button" data-i18n="recent.clear"></button>
+          </div>
+          <ul id="recent" class="recent"></ul>
+          <p id="recent-empty" class="hint" data-i18n="recent.empty"></p>
+        </aside>
+      </main>
+
+      <!-- Download progress dialog -->
+      <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 data-i18n="dl.title"></h2>
+          </div>
+          <div class="modal-body">
+            <div class="progress-bar big"><div id="dl-bar" class="progress-fill"></div></div>
+            <div class="dl-meta">
+              <span id="dl-phase" class="dl-phase"></span>
+              <span id="dl-pct" class="mono"></span>
+            </div>
+            <span id="dl-label" class="hint mono"></span>
+          </div>
+          <div class="modal-foot">
+            <button id="btn-cancel-download" class="danger-btn" type="button" data-i18n="dl.cancel"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings modal -->
+      <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 data-i18n="settings.title"></h2>
+            <button id="btn-close-settings" class="ghost-btn small" type="button" aria-label="✕">✕</button>
+          </div>
+          <div class="modal-body">
+            <label class="field-label" for="input-dexrs-path" data-i18n="settings.pathLabel"></label>
+            <div class="path-row">
+              <input id="input-dexrs-path" type="text" data-i18n-placeholder="settings.pathPlaceholder" />
+              <button id="btn-browse-bin" class="ghost-btn" type="button" data-i18n="settings.browse"></button>
+            </div>
+            <label class="field-label" for="input-gh-proxy" data-i18n="settings.proxyLabel"></label>
+            <div class="path-row">
+              <input id="input-gh-proxy" type="text" data-i18n-placeholder="settings.proxyPh" />
+              <button id="btn-test-proxy" class="ghost-btn" type="button" data-i18n="settings.proxyTest"></button>
+            </div>
+            <p class="hint" data-i18n="settings.proxyHint"></p>
+            <div class="settings-actions">
+              <button id="btn-detect-bin" class="ghost-btn" type="button" data-i18n="settings.detect"></button>
+              <button id="btn-download-bin" class="ghost-btn" type="button" data-i18n="settings.download"></button>
+            </div>
+            <div class="theme-row">
+              <label class="field-label" for="theme-select" data-i18n="theme.label"></label>
+              <select id="theme-select">
+                <option value="auto"></option>
+                <option value="light"></option>
+                <option value="dark"></option>
+              </select>
+            </div>
+            <pre id="detect-result" class="mono detect-result"></pre>
+            <p class="hint" data-i18n-html="settings.dlHint"></p>
+          </div>
+          <div class="modal-foot">
+            <button id="btn-save-settings" class="primary-btn" type="button" data-i18n="settings.save"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

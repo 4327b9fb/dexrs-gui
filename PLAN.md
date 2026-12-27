@@ -1,0 +1,43 @@
+# 路线图（Plan）
+
+> 当前版本 v0.1.0。阶段划分延续最初选型（原型 C：先向导后浏览器）。
+
+## ✅ 阶段一 · 任务向导（已完成）
+
+- [x] 四步向导：选文件（拖拽）→ 命令卡片 → 参数表单 → 执行
+- [x] 全命令覆盖：info / disasm / decompile / unpack / export / plugins / eval
+- [x] decompile 插件链可视化（string-decrypt / cfg-deobf / smart-naming）
+- [x] 实时流式日志、任务取消、最近任务还原
+- [x] dexrs 二进制管理：手动路径 / PATH 检测 / 应用内下载（SHA256 校验）
+- [x] 下载异步化 + 独立进度对话框（支持取消，不阻塞 UI）
+- [x] 多语言（zh-CN / en-US）、主题（auto / light / dark）
+- [x] 五平台 CI（Windows MSI+NSIS+便携版、macOS dmg×2、Linux deb/rpm/AppImage）
+
+## 🚧 阶段二 · 三栏代码浏览器（进行中）
+
+- [ ] 基于 `dexrs serve` 守护模式的会话管理（打开 APK 时按需拉起、退出回收）
+- [x] 左栏：类树（目录折叠、增量搜索过滤）
+- [x] 中栏：代码视图（smali / Java / Kotlin / XML / JSON 轻量语法高亮，大文件截断保护）
+- [x] 右栏：文件信息 + 静态概要（smali：类名/父类/方法数/字段数；java：包名/类名）
+- [x] 中栏：行号、文件内查找（计数 + Enter/↑↓ 跳转）、大文件分块渲染（1500 行/块）
+- [x] 入口：任务完成后一键「在浏览器中打开」输出目录，或手动选择目录（记住上次路径）
+
+（以下为本阶段后续项）
+- [ ] 左栏：按类/资源/字符串分组
+- [ ] 中栏：代码视图（smali / Java / Kotlin 三态切换、语法高亮、行内 R.* 注释）
+- [ ] 右栏：方法信息 / 交叉引用（xref）/ 字符串表
+- [ ] 大 APK 性能：虚拟滚动 + 服务端分页（参考 dexrs LSP 的符号索引与惰性反编译缓存）
+- [ ] 入口：向导执行 decompile/export 后一键「在浏览器中查看」
+
+## 🧭 阶段三 · 沙箱求值可视化
+
+- [ ] `eval` 会话 UI：预设（clean-device / dexguard …）勾选、`--mock` / `--vfs` 编辑器
+- [ ] JS 脚本（`--script`）编辑与运行、产物（artifacts）浏览
+- [ ] `unpack` 报告（unpack-report.json）结构化展示
+
+## 🧰 工程化
+
+- [ ] 更新器（Tauri updater + Release 元数据）
+- [ ] Windows 代码签名 / macOS notarization
+- [ ] 应用内检查并更新 dexrs 版本（比对本地与 latest release）
+- [ ] 更多语言包（社区贡献式，见 AGENTS.md 的 i18n 约定）

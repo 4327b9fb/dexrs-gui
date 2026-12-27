@@ -1,0 +1,839 @@
+/**
+ * Dexrs GUI 主逻辑：任务向导（选文件 → 选命令 → 参数 → 执行）+ 设置 + 最近任务 + 多语言。
+ */
+
+import { open } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
+import { wireBrowser, openLastIfAny, openOutputDir } from "./browser";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import {
+  COMMANDS,
+  commandName,
+  buildArgs,
+  argsToShell,
+  type CommandDef,
+  type ParamValues,
+} from "./commands";
+import {
+  detectDexrs,
+  runDexrs,
+  cancelDexrs,
+  downloadDexrs,
+  cancelDownload,
+  testGhProxy,
+  getSettings,
+  setSettings,
+  onDexrsOutput,
+  onDexrsDownload,
+  type Detection,
+  type DownloadEvent,
+} from "./api";
+import { t, applyI18n, setLang, getLang, LANGUAGES, type Lang } from "./i18n";
+
+// ---------- DOM helpers ----------
+function $<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`missing element #${id}`);
+  return el as T;
+}
+function show(el: HTMLElement, on = true): void {
+  el.classList.toggle("hidden", !on);
+}
+type ViewId = "wizard" | "browser";
+function switchView(view: ViewId): void {
+  show($<HTMLElement>("wizard"), view === "wizard");
+  show($<HTMLElement>("browser-view"), view === "browser");
+  for (const id of ["tab-wizard", "tab-browser"]) {
+    el(id).classList.toggle("active", id === `tab-${view}`);
+  }
+}
+function el(id: string): HTMLElement {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`missing #${id}`);
+  return e;
+}
+
+function fmtMB(bytes: number): string {
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+function nowStr(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// ---------- state ----------
+interface RecentTask {
+  id: string;
+  time: string;
+  file: string;
+  cmdId: string;
+  values: ParamValues;
+  outputDir: string;
+  extra: string;
+  status: "success" | "fail" | "cancelled";
+  exitCode: number | null;
+  outputDirUsed: string | null;
+}
+
+const RECENT_KEY = "dexrs-gui.recent";
+
+const state = {
+  step: 1,
+  file: "",
+  cmdId: "",
+  values: {} as ParamValues,
+  outputDir: "",
+  extra: "",
+  running: false,
+  currentTaskId: "",
+  currentOutputDir: "" as string | null,
+};
+
+let settings: { dexrs_path?: string; gh_proxy?: string } = {};
+let unlistenOutput: (() => void) | null = null;
+let lastDetection: Detection | null = null;
+
+// ---------- theme ----------
+type ThemePref = "auto" | "light" | "dark";
+const THEME_KEY = "dexrs-gui.theme";
+let themePref: ThemePref = "auto";
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function resolvedTheme(): "light" | "dark" {
+  if (themePref === "auto") return darkQuery.matches ? "dark" : "light";
+  return themePref;
+}
+function applyTheme(): void {
+  document.documentElement.dataset.theme = resolvedTheme();
+}
+function setThemePref(pref: ThemePref): void {
+  themePref = pref;
+  try {
+    localStorage.setItem(THEME_KEY, pref);
+  } catch {
+    /* ignore */
+  }
+  applyTheme();
+}
+function loadThemePref(): ThemePref {
+  try {
+    const saved = localStorage.getItem(THEME_KEY) as ThemePref | null;
+    if (saved === "auto" || saved === "light" || saved === "dark") return saved;
+  } catch {
+    /* ignore */
+  }
+  return "auto";
+}
+function renderThemeSelect(): void {
+  const sel = $<HTMLSelectElement>("theme-select");
+  sel.value = themePref;
+  for (const opt of sel.options) {
+    opt.textContent = t(`theme.${opt.value}`);
+  }
+}
+
+// ---------- recent tasks ----------
+function loadRecent(): RecentTask[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RecentTask[]) : [];
+  } catch {
+    return [];
+  }
+}
+function pushRecent(task: RecentTask): void {
+  const list = loadRecent();
+  list.unshift(task);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 30)));
+  renderRecent();
+}
+function statusMark(s: RecentTask["status"]): string {
+  if (s === "success") return t("recent.success");
+  if (s === "cancelled") return t("recent.cancelled");
+  return t("recent.fail");
+}
+function renderRecent(): void {
+  const ul = $<HTMLUListElement>("recent");
+  const empty = $<HTMLElement>("recent-empty");
+  ul.innerHTML = "";
+  const list = loadRecent();
+  show(empty, list.length === 0);
+  for (const task of list) {
+    const li = document.createElement("li");
+    const cmd = document.createElement("div");
+    cmd.className = "r-cmd";
+    cmd.textContent = task.cmdId;
+    const file = document.createElement("div");
+    file.className = "r-file";
+    file.textContent = task.file.split(/[\\/]/).pop() ?? task.file;
+    const meta = document.createElement("div");
+    meta.className = "r-meta";
+    meta.textContent = `${task.time} · ${statusMark(task.status)}`;
+    li.append(cmd, file, meta);
+    li.title = `${task.file}\n${task.time}`;
+    li.addEventListener("click", () => {
+      state.file = task.file;
+      state.cmdId = task.cmdId;
+      state.values = task.values ?? {};
+      state.outputDir = task.outputDir ?? "";
+      state.extra = task.extra ?? "";
+      renderFile();
+      goToStep(3);
+    });
+    ul.appendChild(li);
+  }
+}
+
+// ---------- binary status ----------
+function binStatusText(d: Detection): { text: string; cls: string } {
+  if (!d.found) return { text: t("bin.notfound"), cls: "error" };
+  const src = t(`src.${d.source}`);
+  return { text: t("bin.ok", { v: d.version ?? "?", src }), cls: "ok" };
+}
+
+function renderBinStatus(): void {
+  if (!lastDetection) return;
+  const el = $<HTMLElement>("bin-status");
+  const { text, cls } = binStatusText(lastDetection);
+  el.className = `bin-status ${cls}`;
+  el.textContent = text;
+}
+
+async function refreshBinStatus(custom?: string | null): Promise<Detection> {
+  const el = $<HTMLElement>("bin-status");
+  el.className = "bin-status unknown";
+  el.textContent = t("bin.detecting");
+  const d = await detectDexrs(custom ?? settings.dexrs_path ?? null);
+  lastDetection = d;
+  renderBinStatus();
+  return d;
+}
+
+// ---------- steps ----------
+function goToStep(n: number): void {
+  state.step = n;
+  for (let i = 1; i <= 4; i++) {
+    show($(`step-${i}`), i === n);
+  }
+  for (const li of document.querySelectorAll<HTMLLIElement>("#stepper li")) {
+    const s = Number(li.dataset.step);
+    li.classList.toggle("active", s === n);
+    li.classList.toggle("done", s < n);
+  }
+  if (n === 3) renderParamForm();
+  if (n === 4) {
+    renderCmdline();
+    show($<HTMLElement>("run-result"), false);
+  }
+}
+
+function step1Valid(): boolean {
+  return state.file.trim() !== "";
+}
+function step2Valid(): boolean {
+  return state.cmdId !== "";
+}
+
+function renderFile(): void {
+  const file = state.file.trim();
+  show($<HTMLElement>("dropzone-empty"), file === "");
+  show($<HTMLElement>("dropzone-file"), file !== "");
+  $<HTMLButtonElement>("btn-to-step2").disabled = file === "";
+}
+
+function renderCommands(): void {
+  const grid = $<HTMLElement>("command-grid");
+  grid.innerHTML = "";
+  for (const c of COMMANDS) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "command-card";
+    if (c.id === state.cmdId) card.classList.add("selected");
+    const name = document.createElement("div");
+    name.className = "cmd-name";
+    name.textContent = commandName(c);
+    const desc = document.createElement("div");
+    desc.className = "cmd-desc";
+    desc.textContent = t(c.descKey);
+    card.append(name, desc);
+    card.addEventListener("click", () => {
+      state.cmdId = c.id;
+      state.values = {};
+      for (const el of grid.querySelectorAll(".command-card")) el.classList.remove("selected");
+      card.classList.add("selected");
+      $<HTMLButtonElement>("btn-to-step3").disabled = false;
+    });
+    grid.appendChild(card);
+  }
+}
+
+function commandDef(): CommandDef | null {
+  return COMMANDS.find((c) => c.id === state.cmdId) ?? null;
+}
+
+function renderParamForm(): void {
+  const cmd = commandDef();
+  const form = $<HTMLElement>("param-form");
+  form.innerHTML = "";
+  if (!cmd) return;
+
+  for (const f of cmd.fields) {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.className = "field-label";
+    label.htmlFor = `f-${f.key}`;
+    label.textContent = t(f.labelKey);
+    wrap.appendChild(label);
+
+    if (f.type === "text") {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.id = `f-${f.key}`;
+      input.placeholder = f.placeholderKey ? t(f.placeholderKey) : "";
+      const v = state.values[f.key];
+      if (typeof v === "string") input.value = v;
+      input.addEventListener("input", () => {
+        state.values[f.key] = input.value;
+      });
+      wrap.appendChild(input);
+    } else if (f.type === "select") {
+      const sel = document.createElement("select");
+      sel.id = `f-${f.key}`;
+      for (const [value, labelKey] of f.options ?? []) {
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = labelKey === "off" || labelKey === "auto" || labelKey === "all" ? labelKey : t(labelKey);
+        sel.appendChild(opt);
+      }
+      const v = state.values[f.key];
+      if (typeof v === "string" && v !== "") sel.value = v;
+      sel.addEventListener("change", () => {
+        state.values[f.key] = sel.value;
+      });
+      wrap.appendChild(sel);
+    } else if (f.type === "toggle") {
+      wrap.removeChild(label);
+      const row = document.createElement("label");
+      row.className = "toggle-row";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.id = `f-${f.key}`;
+      cb.checked = state.values[f.key] === true;
+      cb.addEventListener("change", () => {
+        state.values[f.key] = cb.checked;
+      });
+      row.appendChild(cb);
+      const span = document.createElement("span");
+      span.textContent = t(f.labelKey);
+      row.appendChild(span);
+      wrap.appendChild(row);
+    } else if (f.type === "textarea") {
+      const ta = document.createElement("textarea");
+      ta.id = `f-${f.key}`;
+      ta.rows = 4;
+      ta.placeholder = f.placeholderKey ? t(f.placeholderKey) : "";
+      ta.className = "mono";
+      const v = state.values[f.key];
+      if (typeof v === "string") ta.value = v;
+      ta.addEventListener("input", () => {
+        state.values[f.key] = ta.value;
+      });
+      wrap.appendChild(ta);
+    }
+    if (f.hintKey) {
+      const h = document.createElement("p");
+      h.className = "hint";
+      h.textContent = t(f.hintKey);
+      wrap.appendChild(h);
+    }
+    form.appendChild(wrap);
+  }
+
+  if (cmd.outputArg) {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.className = "field-label";
+    label.htmlFor = "f-output";
+    label.textContent = t("form.outputLabel");
+    wrap.appendChild(label);
+    const row = document.createElement("div");
+    row.className = "path-row";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.id = "f-output";
+    input.placeholder = t("form.outputPlaceholder");
+    input.value = state.outputDir;
+    input.addEventListener("input", () => {
+      state.outputDir = input.value;
+    });
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ghost-btn";
+    btn.textContent = t("form.pick");
+    btn.addEventListener("click", async () => {
+      const dir = await open({ directory: true, multiple: false });
+      if (typeof dir === "string") {
+        state.outputDir = dir;
+        input.value = dir;
+      }
+    });
+    row.append(input, btn);
+    wrap.appendChild(row);
+    form.appendChild(wrap);
+  }
+}
+
+function renderCmdline(): void {
+  const cmd = commandDef();
+  const extra = $<HTMLTextAreaElement>("extra-args").value.trim();
+  state.extra = extra;
+  const el = $<HTMLElement>("cmdline");
+  if (!cmd) {
+    el.textContent = "";
+    return;
+  }
+  const args = buildArgs(cmd, state.file, state.outputDir, state.values, state.extra);
+  el.textContent = argsToShell("dexrs", args);
+}
+
+// ---------- run ----------
+function appendLog(stream: "stdout" | "stderr", line: string): void {
+  const log = $<HTMLPreElement>("run-log");
+  const span = document.createElement("span");
+  if (stream === "stderr") span.className = "err";
+  span.textContent = line + "\n";
+  log.appendChild(span);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function startRun(): Promise<void> {
+  const cmd = commandDef();
+  if (!cmd || state.running) return;
+  state.extra = $<HTMLTextAreaElement>("extra-args").value.trim();
+  const args = buildArgs(cmd, state.file, state.outputDir, state.values, state.extra);
+
+  const taskId = `t-${Date.now()}`;
+  state.currentTaskId = taskId;
+  state.currentOutputDir = cmd.outputArg && state.outputDir ? state.outputDir : null;
+  state.running = true;
+
+  show($<HTMLElement>("run-result"), false);
+  $<HTMLPreElement>("run-log").innerHTML = "";
+  $<HTMLElement>("run-status").textContent = t("run.running");
+  $<HTMLButtonElement>("btn-run").disabled = true;
+  show($<HTMLElement>("btn-cancel"), true);
+
+  try {
+    const outcome = await runDexrs(taskId, args, null);
+    const dur = (outcome.duration_ms / 1000).toFixed(1);
+    const ok = outcome.exit_code === 0 && !outcome.cancelled;
+    $<HTMLElement>("run-status").textContent = "";
+    const result = $<HTMLElement>("run-result");
+    result.className = `run-result ${ok ? "success" : "fail"}`;
+    const summary = outcome.cancelled
+      ? t("run.done")
+      : ok
+        ? t("run.success", { s: dur })
+        : t("run.fail", { code: outcome.exit_code ?? "?", s: dur });
+    result.textContent = summary;
+    show(result, true);
+
+    if (ok && state.currentOutputDir) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "ghost-btn small";
+      openBtn.textContent = t("run.openOut");
+      openBtn.addEventListener("click", () => {
+        void openPath(state.currentOutputDir as string);
+      });
+      result.appendChild(openBtn);
+
+      const browseBtn = document.createElement("button");
+      browseBtn.type = "button";
+      browseBtn.className = "ghost-btn small";
+      browseBtn.textContent = t("browser.openInBrowser");
+      browseBtn.addEventListener("click", () => {
+        void openOutputDir(state.currentOutputDir as string);
+      });
+      result.appendChild(browseBtn);
+    }
+    if (!ok) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "ghost-btn small";
+      copyBtn.textContent = t("run.copyLog");
+      copyBtn.addEventListener("click", () => {
+        void navigator.clipboard.writeText($<HTMLPreElement>("run-log").textContent ?? "");
+      });
+      result.appendChild(copyBtn);
+    }
+    pushRecent({
+      id: taskId,
+      time: nowStr(),
+      file: state.file,
+      cmdId: cmd.id,
+      values: { ...state.values },
+      outputDir: state.outputDir,
+      extra: state.extra,
+      status: outcome.cancelled ? "cancelled" : ok ? "success" : "fail",
+      exitCode: outcome.exit_code,
+      outputDirUsed: state.currentOutputDir,
+    });
+  } catch (err) {
+    $<HTMLElement>("run-status").textContent = "";
+    const result = $<HTMLElement>("run-result");
+    result.className = "run-result fail";
+    const msg = String(err);
+    result.textContent = msg.startsWith("DEXRS_BIN_NOT_FOUND") ? t("run.nobin") : `${t("run.failRaw")} ${msg}`;
+    show(result, true);
+  } finally {
+    state.running = false;
+    state.currentTaskId = "";
+    $<HTMLButtonElement>("btn-run").disabled = false;
+    show($<HTMLElement>("btn-cancel"), false);
+  }
+}
+
+// ---------- settings ----------
+async function openSettings(): Promise<void> {
+  $<HTMLInputElement>("input-dexrs-path").value = settings.dexrs_path ?? "";
+  $<HTMLInputElement>("input-gh-proxy").value = settings.gh_proxy ?? "";
+  $<HTMLElement>("detect-result").textContent = "";
+  show($<HTMLElement>("settings-modal"), true);
+}
+
+async function doDetect(): Promise<void> {
+  const out = $<HTMLElement>("detect-result");
+  out.textContent = t("settings.detecting");
+  try {
+    const custom = $<HTMLInputElement>("input-dexrs-path").value.trim();
+    const d = await detectDexrs(custom || null);
+    lastDetection = d;
+    out.textContent = d.found
+      ? t("settings.found", {
+          path: d.path ?? "",
+          ver: d.version ?? "?",
+          src: t(`src.${d.source}`),
+        })
+      : t("settings.notfound");
+    renderBinStatus();
+  } catch (err) {
+    out.textContent = t("settings.detectfail", { err: String(err) });
+  }
+}
+
+async function doDownload(): Promise<void> {
+  const bar = $<HTMLElement>("dl-bar");
+  const phaseEl = $<HTMLElement>("dl-phase");
+  const pctEl = $<HTMLElement>("dl-pct");
+  const label = $<HTMLElement>("dl-label");
+  const out = $<HTMLElement>("detect-result");
+  const cancelBtn = $<HTMLButtonElement>("btn-cancel-download");
+
+  show($<HTMLElement>("download-modal"), true);
+  show($<HTMLElement>("settings-modal"), false);
+  bar.style.width = "0%";
+  phaseEl.textContent = t("dl.phase.resolve");
+  pctEl.textContent = "";
+  label.textContent = "";
+  cancelBtn.disabled = false;
+
+  try {
+    const d = await downloadDexrs();
+    lastDetection = d;
+    bar.style.width = "100%";
+    phaseEl.textContent = t("dl.phase.done");
+    show($<HTMLElement>("download-modal"), false);
+    out.textContent = d.found
+      ? t("settings.dlOk", { path: d.path ?? "", ver: d.version ?? "?" })
+      : t("settings.dlNoBin");
+    renderBinStatus();
+  } catch (err) {
+    show($<HTMLElement>("download-modal"), false);
+    if (String(err).includes("DOWNLOAD_CANCELLED")) {
+      out.textContent = t("dl.cancelled");
+    } else {
+      out.textContent = t("settings.dlfail", { err: String(err) });
+    }
+  } finally {
+    cancelBtn.disabled = false;
+  }
+}
+
+function updateDownloadProgress(e: DownloadEvent): void {
+  const bar = $<HTMLElement>("dl-bar");
+  const phaseEl = $<HTMLElement>("dl-phase");
+  const pctEl = $<HTMLElement>("dl-pct");
+  const label = $<HTMLElement>("dl-label");
+
+  if (e.phase === "download") {
+    const got = fmtMB(e.received ?? 0);
+    if (e.total && e.total > 0) {
+      const pct = Math.min(100, ((e.received ?? 0) * 100) / e.total);
+      bar.style.width = `${pct.toFixed(1)}%`;
+      pctEl.textContent = `${pct.toFixed(0)}%`;
+      phaseEl.textContent = t("dl.phase.download", {
+        pct: "",
+        got,
+        total: fmtMB(e.total),
+      });
+    } else {
+      bar.style.width = "40%";
+      pctEl.textContent = "";
+      phaseEl.textContent = t("dl.phase.downloadInd", { got });
+    }
+    label.textContent = "";
+    return;
+  }
+  // 非 download 阶段：不确定进度，用阶段文案
+  if (e.phase === "resolve") phaseEl.textContent = t("dl.phase.resolve");
+  else if (e.phase === "verify") phaseEl.textContent = t("dl.phase.verify");
+  else if (e.phase === "extract") phaseEl.textContent = t("dl.phase.extract");
+  else if (e.phase === "done") phaseEl.textContent = t("dl.phase.done");
+  pctEl.textContent = "";
+  if (e.message) label.textContent = e.message;
+}
+
+async function saveSettings(): Promise<void> {
+  const path = $<HTMLInputElement>("input-dexrs-path").value.trim();
+  const proxy = $<HTMLInputElement>("input-gh-proxy").value.trim();
+  settings = { dexrs_path: path || undefined, gh_proxy: proxy || undefined };
+  await setSettings(settings);
+  await refreshBinStatus();
+  show($<HTMLElement>("settings-modal"), false);
+}
+
+async function doTestProxy(): Promise<void> {
+  const out = $<HTMLElement>("detect-result");
+  const proxy = $<HTMLInputElement>("input-gh-proxy").value.trim();
+  out.textContent = t("settings.detecting");
+  try {
+    const tag = await testGhProxy(proxy);
+    out.textContent = t("settings.proxyOk", { tag });
+  } catch (err) {
+    out.textContent = t("settings.proxyFail", { err: String(err) });
+  }
+}
+
+// ---------- file picking ----------
+async function pickFile(): Promise<void> {
+  const sel = await open({
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: "Android APK / DEX", extensions: ["apk", "dex"] },
+      { name: "*", extensions: ["*"] },
+    ],
+  });
+  if (typeof sel === "string") {
+    state.file = sel;
+    renderFile();
+  }
+}
+
+// ---------- i18n ----------
+function renderLangSelect(): void {
+  const sel = $<HTMLSelectElement>("lang-select");
+  sel.innerHTML = "";
+  for (const l of LANGUAGES) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.label;
+    sel.appendChild(opt);
+  }
+  sel.value = getLang();
+}
+
+function onLanguageChange(): void {
+  applyI18n();
+  document.documentElement.lang = getLang();
+  renderThemeSelect();
+  renderCommands();
+  renderRecent();
+  if (!isTauri()) {
+    const el = $<HTMLElement>("bin-status");
+    el.className = "bin-status error";
+    el.textContent = t("bin.preview");
+  } else {
+    renderBinStatus();
+  }
+  if (state.step === 3) renderParamForm();
+  if (state.step === 4) renderCmdline();
+}
+
+// ---------- wiring ----------
+function wire(): void {
+  // view tabs & browser
+  for (const id of ["tab-wizard", "tab-browser"]) {
+    el(id).addEventListener("click", () => {
+      switchView((el(id).dataset.view ?? "wizard") as ViewId);
+    });
+  }
+  wireBrowser();
+  document.addEventListener("dexrs-gui:switch-view", (e) => {
+    switchView((e as CustomEvent<string>).detail as ViewId);
+  });
+  void openLastIfAny();
+
+  // language & theme
+  renderLangSelect();
+  renderThemeSelect();
+  darkQuery.addEventListener("change", () => {
+    if (themePref === "auto") applyTheme();
+  });
+  $<HTMLSelectElement>("theme-select").addEventListener("change", (e) => {
+    setThemePref((e.target as HTMLSelectElement).value as ThemePref);
+  });
+  $<HTMLSelectElement>("lang-select").addEventListener("change", (e) => {
+    setLang((e.target as HTMLSelectElement).value as Lang);
+    onLanguageChange();
+  });
+
+  // step 1
+  const dz = $<HTMLElement>("dropzone");
+  dz.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).id === "btn-clear-file") return;
+    void pickFile();
+  });
+  $<HTMLButtonElement>("btn-clear-file").addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.file = "";
+    renderFile();
+  });
+  $<HTMLButtonElement>("btn-to-step2").addEventListener("click", () => {
+    if (step1Valid()) goToStep(2);
+  });
+
+  // step 2
+  $<HTMLButtonElement>("btn-back-1").addEventListener("click", () => goToStep(1));
+  $<HTMLButtonElement>("btn-to-step3").addEventListener("click", () => {
+    if (step2Valid()) goToStep(3);
+  });
+
+  // step 3
+  $<HTMLButtonElement>("btn-back-2").addEventListener("click", () => goToStep(2));
+  $<HTMLButtonElement>("btn-to-step4").addEventListener("click", () => goToStep(4));
+
+  // step 4
+  $<HTMLButtonElement>("btn-back-3").addEventListener("click", () => goToStep(3));
+  $<HTMLButtonElement>("btn-restart").addEventListener("click", () => {
+    state.file = "";
+    state.cmdId = "";
+    state.values = {};
+    state.outputDir = "";
+    $<HTMLTextAreaElement>("extra-args").value = "";
+    $<HTMLButtonElement>("btn-to-step3").disabled = true;
+    renderFile();
+    renderCommands();
+    goToStep(1);
+  });
+  $<HTMLButtonElement>("btn-run").addEventListener("click", () => void startRun());
+  $<HTMLButtonElement>("btn-cancel").addEventListener("click", () => {
+    if (state.currentTaskId) void cancelDexrs(state.currentTaskId);
+  });
+  $<HTMLButtonElement>("btn-copy-cmd").addEventListener("click", () => {
+    void navigator.clipboard.writeText($<HTMLElement>("cmdline").textContent ?? "");
+  });
+
+  // settings
+  $<HTMLButtonElement>("btn-settings").addEventListener("click", () => void openSettings());
+  // 顶栏 dexrs 状态徽标：点击直接打开设置（未安装时快速进入下载流程）
+  $<HTMLElement>("bin-status").addEventListener("click", () => void openSettings());
+  $<HTMLButtonElement>("btn-close-settings").addEventListener("click", () =>
+    show($<HTMLElement>("settings-modal"), false),
+  );
+  $<HTMLButtonElement>("btn-save-settings").addEventListener("click", () => void saveSettings());
+  $<HTMLButtonElement>("btn-detect-bin").addEventListener("click", () => void doDetect());
+  $<HTMLButtonElement>("btn-download-bin").addEventListener("click", () => void doDownload());
+  $<HTMLButtonElement>("btn-test-proxy").addEventListener("click", () => void doTestProxy());
+  $<HTMLButtonElement>("btn-cancel-download").addEventListener("click", () => {
+    $<HTMLButtonElement>("btn-cancel-download").disabled = true;
+    $<HTMLElement>("dl-phase").textContent = t("dl.cancelling");
+    void cancelDownload();
+  });
+  $<HTMLButtonElement>("btn-browse-bin").addEventListener("click", async () => {
+    const sel = await open({
+      multiple: false,
+      directory: false,
+      filters: [
+        { name: "dexrs", extensions: ["exe", ""] },
+        { name: "*", extensions: ["*"] },
+      ],
+    });
+    if (typeof sel === "string") $<HTMLInputElement>("input-dexrs-path").value = sel;
+  });
+
+  // recent
+  $<HTMLButtonElement>("btn-clear-recent").addEventListener("click", () => {
+    localStorage.removeItem(RECENT_KEY);
+    renderRecent();
+  });
+
+  // drag & drop（仅在 Tauri 环境可用）
+  if (isTauri()) {
+    void getCurrentWebview()
+      .onDragDropEvent((ev) => {
+        const p = ev.payload;
+        if (p.type === "enter" || p.type === "over") {
+          dz.classList.add("drag");
+        } else if (p.type === "drop") {
+          dz.classList.remove("drag");
+          const first = p.paths[0];
+          if (first && /\.(apk|dex)$/i.test(first)) {
+            state.file = first;
+            renderFile();
+          }
+        } else {
+          dz.classList.remove("drag");
+        }
+      })
+      .catch(() => undefined);
+  }
+}
+
+// ---------- init ----------
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+async function init(): Promise<void> {
+  themePref = loadThemePref();
+  applyTheme();
+  wire();
+  // 统一初始化入口：applyI18n + renderCommands（第二步命令卡片）+ renderRecent + 状态徽标
+  onLanguageChange();
+
+  if (!isTauri()) {
+    return;
+  }
+
+  try {
+    settings = await getSettings();
+  } catch {
+    settings = {};
+  }
+  await refreshBinStatus().catch(() => {
+    const el = $<HTMLElement>("bin-status");
+    el.className = "bin-status error";
+    el.textContent = t("bin.checkfail");
+  });
+
+  unlistenOutput = await onDexrsOutput((e) => {
+    if (e.task_id !== state.currentTaskId) return;
+    appendLog(e.stream, e.line);
+  });
+  if (unlistenOutput) {
+    window.addEventListener("unload", () => unlistenOutput?.());
+  }
+
+  // 下载进度事件（对话框可见时更新 UI）
+  await onDexrsDownload((e) => {
+    if ($<HTMLElement>("download-modal").classList.contains("hidden")) return;
+    updateDownloadProgress(e);
+  });
+}
+
+void init();
