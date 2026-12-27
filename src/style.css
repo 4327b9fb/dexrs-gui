@@ -1952,3 +1952,88 @@ select:focus {
 .callgraph .cgnode:hover rect { stroke: var(--accent); }
 .callgraph .cgnode text { fill: var(--fg); font-size: 11px; font-family: var(--mono); }
 .callgraph .cgnode .cg-sub { fill: var(--accent); font-size: 9px; }
+
+/* ---------- Toast 三级 ---------- */
+#toast-host {
+  position: fixed;
+  right: 18px;
+  bottom: 38px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--panel2);
+  border: 1px solid var(--border2);
+  border-left-width: 3px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  opacity: 1;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.toast.out { opacity: 0; transform: translateY(6px); }
+.toast-ok { border-left-color: var(--ok); }
+.toast-warn { border-left-color: var(--warn); }
+.toast-bad { border-left-color: var(--bad); }
+.toast-ic { flex-shrink: 0; font-size: 12px; }
+.toast-ok .toast-ic { color: var(--ok); }
+.toast-warn .toast-ic { color: var(--warn); }
+.toast-bad .toast-ic { color: var(--bad); }
+.toast-tx { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-x { border: none; background: none; padding: 0 2px; font-size: 10px; color: var(--faint); }
+
+/* ---------- 代码骨架屏 ---------- */
+.code-skeleton {
+  height: 1.6em;
+  margin: 4px 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+  background: var(--panel2);
+}
+
+.code-skeleton i {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 20%, var(--panel3) 50%, transparent 80%);
+  animation: sk-slide 1.2s infinite;
+}
+
+@keyframes sk-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* ---------- eval 不确定进度 ---------- */
+#eval-progress {
+  height: 5px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--panel3);
+  margin-bottom: 10px;
+  position: relative;
+}
+
+#eval-progress i {
+  position: absolute;
+  width: 34%;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  animation: ind-slide 1.3s ease-in-out infinite;
+}
+
+@keyframes ind-slide {
+  0% { margin-left: -34%; }
+  100% { margin-left: 100%; }
+}

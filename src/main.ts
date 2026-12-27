@@ -5,6 +5,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText, paletteSymbolSearch, openSessionClass } from "./browser";
+import { notify } from "./toast";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -880,7 +881,10 @@ function wireHome(): void {
   $<HTMLButtonElement>("btn-home-dir").addEventListener("click", () => {
     void (async () => {
       await pickAndLoad();
-      switchView("browser");
+      if (hasActiveSession()) {
+        switchView("browser");
+        notify(t("home.dirOpened"), "ok");
+      }
     })();
   });
   $<HTMLButtonElement>("btn-home-eval").addEventListener("click", () => {
@@ -1215,6 +1219,7 @@ function wire(): void {
           $<HTMLInputElement>("mcp-token").value.trim() || null,
         );
         mcpStatusText(info.status);
+        notify(`${t("mcp.started")} :${info.port}`, "ok");
         statusEl.textContent = `${t("mcp.started")} · ${t("mcp.running", { port: String(info.port), input: info.status.input })}`;
         mcpConfig = info.config_http;
         const cfg = $<HTMLPreElement>("mcp-config");

@@ -8,6 +8,7 @@ import { runDexrs, onDexrsOutput } from "./api";
 import { save } from "@tauri-apps/plugin-dialog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n";
+import { notify } from "./toast";
 
 interface TreeEntry {
   path: string;
@@ -518,6 +519,11 @@ export async function openSessionClass(descriptor: string): Promise<void> {
     void openSessionJava(descriptor);
     return;
   }
+  if (!codeEl.querySelector(".code-skeleton")) {
+    codeEl.innerHTML = Array.from({ length: 9 })
+      .map(() => `<div class="code-skeleton"><i></i></div>`)
+      .join("");
+  }
   try {
     const res = await lspRequest<{ text: string }>(
       "dexrs/smali",
@@ -1016,6 +1022,8 @@ function setEvalStep(n: 1 | 2 | 3): void {
     st.classList.toggle("active", i === n);
     st.classList.toggle("done", i < n);
   }
+  const prog = document.getElementById("eval-progress");
+  if (prog) show(prog, n === 2);
 }
 
 function parseFuelNum(v: string | number | undefined): number | null {
@@ -1126,6 +1134,9 @@ function renderEvalExtras(rep: EvalReport): void {
   setEvalStep(3);
   renderEvalFuel(rep);
   renderEvalTrace(rep);
+  if (rep.status === "returned") notify(t("eval.toastReturned"), "ok");
+  else if (rep.status === "threw") notify(t("eval.toastThrew"), "bad");
+  else if (rep.status === "refused") notify(t("eval.toastRefused"), "warn");
   const box = el<HTMLElement>("eval-extras");
   box.innerHTML = "";
 
@@ -1555,8 +1566,10 @@ async function openSession(input: string): Promise<void> {
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
     void initProjectSwitcher();
     notifySessionChanged();
+    notify(t("home.sessionAlive", { n: sessionPkgRoot.split(/[\\/]/).pop() ?? sessionPkgRoot }), "ok");
   } catch (err) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionOpenFail", { err: String(err) })}</div>`;
+    notify(t("browser.sessionOpenFail", { err: String(err).slice(0, 60) }), "bad");
   }
 }
 
