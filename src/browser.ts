@@ -399,12 +399,39 @@ function renderSessionTree(filter: string): void {
         });
         treeEl.appendChild(btn);
       }
-      // 首次渲染只有顶层包 → 自动展开第一个包，避免左侧大面积空白
+      // 首次渲染只有顶层包 → 就地展开第一个包（包列表保留，类缩进显示在下方），
+      // 填充空白但不替用户做导航决定（不改变 sessionPrefix / 层级状态）
       if (!sessionAutoExpanded && !sessionPrefix && pkgs.length > 0) {
         sessionAutoExpanded = true;
-        const first = pkgs[0];
-        sessionPrefix = `${first.name}.`;
-        return renderSessionTree(filter);
+        try {
+          const firstSyms = await lspRequest<SymItem[]>("workspace/symbol", {
+            query: pkgs[0].name.replace(/\./g, "/"),
+          });
+          const descs = (firstSyms ?? [])
+            .map((sym) => descriptorFromUri(sym.location?.uri) ?? (isClassDescriptor(sym.name) ? sym.name : null))
+            .filter((d): d is string => d !== null)
+            .slice(0, 12);
+          if (descs.length > 0) {
+            const dv = document.createElement("div");
+            dv.className = "tree-expander";
+            dv.textContent = `└ ${pkgs[0].name.split(".").pop() ?? pkgs[0].name}`;
+            treeEl.appendChild(dv);
+            for (const desc of descs) {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "tree-file tree-class tree-indent";
+              b.textContent = `🅒 ${desc.slice(1, -1).split("/").pop() ?? desc}`;
+              b.title = desc;
+              b.dataset.descriptor = desc;
+              b.addEventListener("click", () => {
+                void openSessionClass((b as HTMLElement).dataset.descriptor ?? "");
+              });
+              treeEl.appendChild(b);
+            }
+          }
+        } catch {
+          /* 展开失败不影响包列表 */
+        }
       }
       // 当前包下的类（workspace/symbol；查询用斜杠路径形式匹配描述符子串）
       const q = sessionPrefix.replace(/\.$/, "");

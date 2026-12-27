@@ -2089,3 +2089,12 @@ select:focus {
 }
 .tree-recent summary { cursor: pointer; color: var(--muted); }
 .tree-recent summary:hover { color: var(--accent); }
+
+/* 就地展开（首包默认展开，不改变层级状态） */
+.tree-expander {
+  font-size: 11px;
+  color: var(--faint);
+  padding: 4px 6px 2px;
+  font-family: var(--mono);
+}
+.tree-indent { padding-left: 22px; }
