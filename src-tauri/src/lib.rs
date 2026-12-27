@@ -4,16 +4,10 @@ mod session;
 mod settings;
 mod tasks;
 
-use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool, Mutex};
 
+use session::Sessions;
 use tasks::TaskHandle;
-
-/// LSP 会话注册表（session.rs）
-#[derive(Default)]
-pub struct Sessions {
-    pub map: std::sync::Mutex<HashMap<String, Arc<session::SessionHandle>>>,
-}
 
 #[derive(Default)]
 pub struct RunningTasks {
@@ -48,6 +42,7 @@ pub fn run() {
             tasks::cancel_dexrs,
             session::session_open,
             session::session_request,
+            session::session_notify,
             session::session_close,
         ])
         .run(tauri::generate_context!())

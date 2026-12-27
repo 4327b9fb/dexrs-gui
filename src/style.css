@@ -1079,3 +1079,14 @@ select:focus {
   max-width: 100%;
   display: block;
 }
+
+.code-kind {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.code-kind .kind.active {
+  background: var(--accent);
+  color: #fff;
+}

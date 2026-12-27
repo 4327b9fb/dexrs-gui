@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI64, Ordering},
 };
 use std::time::Duration;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::binary::resolve_binary;
 
@@ -207,6 +207,8 @@ pub struct SessionInfo {
     pub name: Option<String>,
     pub input_kind: Option<String>,
     pub input: String,
+    /// 反编译产物缓存根（--cache-dir），前端据此拼接类源码路径
+    pub cache_dir: Option<String>,
 }
 
 /// 打开一个 LSP 会话：spawn `dexrs lsp` + initialize + dexrs/openProject。
@@ -237,10 +239,20 @@ fn session_open_impl(
         return Err(format!("输入不存在：{input}"));
     }
 
+    let cache_dir = app
+        .path()
+        .app_local_data_dir()
+        .map(|d| d.join("dexrs-lsp-cache"))
+        .map_err(|e| format!("无法确定缓存目录：{e}"))?;
+    std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+    let cache_dir_str = cache_dir.to_string_lossy().into_owned();
+
     let mut cmd = Command::new(bin);
     cmd.arg("lsp")
         .arg("--input")
         .arg(input)
+        .arg("--cache-dir")
+        .arg(&cache_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -298,6 +310,7 @@ fn session_open_impl(
         name,
         input_kind,
         input: input.to_string(),
+        cache_dir: Some(cache_dir_str),
     })
 }
 
@@ -321,6 +334,25 @@ pub async fn session_request(
     })
     .await
     .map_err(|e| format!("请求线程异常退出：{e}"))?
+}
+
+/// 发送 LSP 通知（无 id、无响应），如 textDocument/didOpen 触发按需反编译。
+#[tauri::command]
+pub async fn session_notify(
+    sessions: State<'_, Sessions>,
+    session_id: String,
+    method: String,
+    params: Value,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let handle = {
+            let map = sessions.map.lock().unwrap();
+            map.get(&session_id).cloned().ok_or_else(|| format!("会话不存在：{session_id}"))?
+        };
+        handle.client.notify(&method, params)
+    })
+    .await
+    .map_err(|e| format!("通知线程异常退出：{e}"))?
 }
 
 /// 关闭会话：shutdown → exit → kill。

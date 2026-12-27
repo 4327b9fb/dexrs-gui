@@ -28,10 +28,13 @@ let loaded = false;
 type BrowserMode = "dir" | "session";
 let mode: BrowserMode = "dir";
 let sessionId = "";
+let sessionProjectId = "";
+let sessionCacheDir = "";
 let sessionPrefix = ""; // 当前包前缀（点分）
 let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
 let curDescriptor = ""; // 当前查看的类描述符
 let xrefDir = "to"; // 当前 xref 方向
+let codeKind: "smali" | "ir" | "java" = "smali";
 
 interface PkgEntry {
   name: string;
@@ -249,21 +252,71 @@ function classOfDescriptor(desc: string): string {
   return cls.replace(/@.*$/, "");
 }
 
+function setKindButtons(): void {
+  for (const k of ["smali", "ir", "java"] as const) {
+    el<HTMLElement>(`code-kind-${k}`).classList.toggle("active", codeKind === k);
+  }
+}
+
+function classJavaRelPath(descriptor: string): string {
+  return `${descriptor.replace(/^L/, "").replace(/;$/, "")}.java`;
+}
+
+/** Java 视图：didOpen 空文档触发服务端按需反编译写盘，然后轮询读取 */
+async function openSessionJava(descriptor: string): Promise<void> {
+  const codeEl = el<HTMLElement>("browser-code");
+  const rel = classJavaRelPath(descriptor);
+  const absPath = `${sessionCacheDir}/v1/projects/${sessionProjectId}/src/${rel}`;
+  const uri = `file:///${absPath.replace(/\\/g, "/").replace(/^\/+/, "")}`;
+  codeEl.innerHTML = `<span class="tok-cmt">${t("kind.javaWaiting")}</span>`;
+  try {
+    await invoke("session_notify", {
+      sessionId,
+      method: "textDocument/didOpen",
+      params: {
+        textDocument: { uri, languageId: "java", version: 1, text: "" },
+      },
+    });
+  } catch {
+    /* 通知失败不阻断轮询（可能已物化） */
+  }
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      const tf = await invoke<TextFile>("read_source_file", { path: absPath });
+      curLang = "java";
+      curLines = tf.content.split("\n");
+      resetCodeView();
+      appendCodeChunk();
+      void renderXrefs();
+      return;
+    } catch {
+      /* 未落盘，继续等 */
+    }
+  }
+  codeEl.innerHTML = `<span class="tok-cmt">${t("kind.javaTimeout")}</span>`;
+}
+
 async function openSessionClass(descriptor: string): Promise<void> {
   curDescriptor = descriptor;
+  const codeEl = el<HTMLElement>("browser-code");
+  if (codeKind === "java") {
+    void openSessionJava(descriptor);
+    return;
+  }
   try {
     const res = await lspRequest<{ text: string }>(
       "dexrs/smali",
-      { descriptor, format: "smali" },
+      { descriptor, format: codeKind },
       120_000,
     );
-    curLang = "smali";
+    curLang = codeKind === "ir" ? "java" : "smali";
     curLines = (res.text ?? "").split("\n");
     resetCodeView();
     appendCodeChunk();
     void renderXrefs();
   } catch (err) {
-    el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
+    codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
   }
 }
 
@@ -333,14 +386,22 @@ async function openSession(input: string): Promise<void> {
   }
   treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionLoading")}</div>`;
   try {
-    const info = await invoke<{ session_id: string; input: string }>("session_open", { input });
+    const info = await invoke<{ session_id: string; project_id?: string; cache_dir?: string; input: string }>(
+      "session_open",
+      { input },
+    );
     sessionId = info.session_id;
+    sessionProjectId = info.project_id ?? "";
+    sessionCacheDir = info.cache_dir ?? "";
     sessionPkgRoot = info.input;
     sessionPrefix = "";
     xrefDir = "to";
     curDescriptor = "";
     mode = "session";
     show(el<HTMLElement>("session-search"), true);
+    show(el<HTMLElement>("code-kind"), true);
+    codeKind = "smali";
+    setKindButtons();
     resetCodeView();
     showEmptyCode();
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
@@ -704,6 +765,17 @@ async function runSessionSearch(kind: string, q: string): Promise<void> {
   }
 }
 
+function wireKindButtons(): void {
+  for (const k of ["smali", "ir", "java"] as const) {
+    el<HTMLElement>(`code-kind-${k}`).addEventListener("click", () => {
+      if (!sessionId || !curDescriptor) return;
+      codeKind = k;
+      setKindButtons();
+      void openSessionClass(curDescriptor);
+    });
+  }
+}
+
 function wireSessionSearch(): void {
   const go = () => {
     const kind = $<HTMLSelectElement>("session-search-kind").value;
@@ -796,6 +868,7 @@ export function wireBrowser(): void {
   el<HTMLButtonElement>("code-search-next").addEventListener("click", () => searchStep(1));
   el<HTMLButtonElement>("code-search-prev").addEventListener("click", () => searchStep(-1));
   wireSessionSearch();
+  wireKindButtons();
   renderTree("");
   showEmptyCode();
 }
