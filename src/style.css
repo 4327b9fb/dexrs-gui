@@ -1514,3 +1514,10 @@ select:focus {
     padding: 3px 6px;
   }
 }
+
+#project-select {
+  width: auto;
+  max-width: 220px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}

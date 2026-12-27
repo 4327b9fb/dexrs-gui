@@ -1149,6 +1149,7 @@ async function openSession(input: string): Promise<void> {
   if (sessionId) {
     void invoke("session_close", { sessionId }).catch(() => undefined);
     sessionId = "";
+    show(el<HTMLSelectElement>("project-select"), false);
   }
   treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionLoading")}</div>`;
   try {
@@ -1183,6 +1184,7 @@ async function openSession(input: string): Promise<void> {
     resetCodeView();
     showEmptyCode();
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
+    void initProjectSwitcher();
   } catch (err) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionOpenFail", { err: String(err) })}</div>`;
   }
@@ -1563,6 +1565,72 @@ function maybeUnpackReport(rel: string, content: string): UnpackReport | null {
 
 function hideUnpackPanel(): void {
   show(el<HTMLElement>("unpack-panel"), false);
+}
+
+// ---------- 会话内多项目切换（dexrs/listProjects + dexrs/openProject） ----------
+
+interface ProjectSummary {
+  projectId?: string;
+  name?: string;
+  inputPath?: string;
+  inputKind?: string;
+  target?: string;
+  dexCount?: number;
+  classCount?: number;
+}
+
+/** 会话打开后探测：多于一个项目时显示切换下拉。失败静默（上游能力差异）。 */
+async function initProjectSwitcher(): Promise<void> {
+  const sel = el<HTMLSelectElement>("project-select");
+  sel.innerHTML = "";
+  show(sel, false);
+  try {
+    const res = await lspRequest<{ projects?: ProjectSummary[] }>("dexrs/listProjects", {}, 20_000);
+    const projects = res.projects ?? [];
+    if (projects.length <= 1) return;
+    for (const pr of projects) {
+      const opt = document.createElement("option");
+      opt.value = pr.inputPath ?? "";
+      opt.textContent = `${pr.name ?? pr.inputPath ?? "?"} · ${pr.target ?? "java"}`;
+      sel.appendChild(opt);
+    }
+    sel.value = sessionInput;
+    if (!sel.value && sel.options.length) sel.selectedIndex = 0;
+    sel.title = t("projects.switch");
+    sel.onchange = () => void switchSessionProject(sel.value);
+    show(sel, true);
+  } catch {
+    /* 上游不支持 listProjects 时静默隐藏 */
+  }
+}
+
+/** 切换到守护进程内的另一个项目：openProject → 重置树。 */
+async function switchSessionProject(path: string): Promise<void> {
+  if (!path || !sessionId) return;
+  const treeEl = el<HTMLElement>("browser-tree");
+  try {
+    const res = await lspRequest<{ projectId?: string; name?: string; target?: string }>(
+      "dexrs/openProject",
+      { path },
+      120_000,
+    );
+    sessionProjectId = res.projectId ?? "";
+    sessionInput = path;
+    sessionPkgRoot = path;
+    sessionPrefix = "";
+    xrefDir = "to";
+    curDescriptor = "";
+    el<HTMLElement>("browser-root").textContent = `[${t("browser.sessionMode")}] ${sessionPkgRoot}`;
+    el<HTMLInputElement>("browser-filter").value = "";
+    openTabs.length = 0;
+    activeTab = "";
+    renderTabs();
+    resetCodeView();
+    showEmptyCode();
+    renderSessionTree("");
+  } catch (err) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
+  }
 }
 
 function unpackSummaryRow(k: string, v: string): HTMLElement {
@@ -2137,6 +2205,7 @@ export async function pickAndLoad(): Promise<void> {
 
 export async function loadRoot(dir: string): Promise<void> {
   mode = "dir";
+  show(el<HTMLSelectElement>("project-select"), false);
   show(el<HTMLElement>("tree-type-chips"), true);
   show(el<HTMLElement>("session-search"), false);
   root = dir.replace(/[\\/]+$/, "");
