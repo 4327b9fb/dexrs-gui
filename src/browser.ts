@@ -453,6 +453,63 @@ async function renderOutline(infoEl: HTMLElement): Promise<void> {
   }
 }
 
+let xrefState: { target: string; dir: string; cursor: string | null } | null = null;
+
+function xrefRowHtml(x: XrefItem): string {
+  return (
+    `<button type="button" class="xref-row mono" data-desc="${x.targetDescriptor}">` +
+    `<span class="xref-kind">${x.kind}</span> ${x.targetDescriptor}` +
+    (x.at ? ` <span class="xref-at">@${x.at}</span>` : "") +
+    `</button>`
+  );
+}
+
+async function loadMoreXrefs(): Promise<void> {
+  const infoEl = el<HTMLElement>("browser-info");
+  const box = infoEl.querySelector<HTMLElement>("#xref-rows");
+  if (!box || !xrefState?.cursor) return;
+  const cursor = xrefState.cursor;
+  try {
+    const res = await lspRequest<{ items: XrefItem[]; nextCursor?: string | null }>(
+      "dexrs/references",
+      { target: xrefState.target, direction: xrefState.dir, limit: 80, cursor },
+      60_000,
+    );
+    xrefState.cursor = res.nextCursor ?? null;
+    const more = infoEl.querySelector(".xref-more");
+    if (more) more.remove();
+    box.insertAdjacentHTML("beforeend", (res.items ?? []).map(xrefRowHtml).join(""));
+    bindXrefRows(infoEl);
+    addXrefMore(infoEl);
+  } catch (err) {
+    box?.insertAdjacentHTML(
+      "beforeend",
+      `<p class="hint">${t("browser.loadFail", { err: String(err) })}</p>`,
+    );
+  }
+}
+
+function addXrefMore(infoEl: HTMLElement): void {
+  if (!xrefState?.cursor) return;
+  const box = infoEl.querySelector<HTMLElement>("#xref-rows");
+  if (!box || box.querySelector(".xref-more")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ghost-btn small xref-more";
+  btn.textContent = t("search.more");
+  btn.addEventListener("click", () => void loadMoreXrefs());
+  box.appendChild(btn);
+}
+
+function bindXrefRows(infoEl: HTMLElement): void {
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>("#xref-rows .xref-row")) {
+    b.addEventListener("click", () => {
+      const d = b.dataset.desc ?? "";
+      if (d && !d.includes("->")) void openSessionClass(d);
+    });
+  }
+}
+
 async function renderXrefs(): Promise<void> {
   const infoEl = el<HTMLElement>("browser-info");
   const rows: [string, string][] = [
@@ -460,26 +517,20 @@ async function renderXrefs(): Promise<void> {
   ];
   let xrefs: XrefItem[] = [];
   try {
-    const res = await lspRequest<{ items: XrefItem[] }>(
+    const res = await lspRequest<{ items: XrefItem[]; nextCursor?: string | null }>(
       "dexrs/references",
       { target: curDescriptor, direction: xrefDir, limit: 80 },
       60_000,
     );
     xrefs = res.items ?? [];
+    xrefState = { target: curDescriptor, dir: xrefDir, cursor: res.nextCursor ?? null };
   } catch {
+    xrefState = null;
     /* xref 失败不影响概要展示 */
   }
   const xrefHtml = xrefs.length
-    ? xrefs
-        .map(
-          (x) =>
-            `<button type="button" class="xref-row mono" data-desc="${x.targetDescriptor}">` +
-            `<span class="xref-kind">${x.kind}</span> ${x.targetDescriptor}` +
-            (x.at ? ` <span class="xref-at">@${x.at}</span>` : "") +
-            `</button>`,
-        )
-        .join("")
-    : `<p class="hint">${t("browser.xrefNone")}</p>`;
+    ? `<div id="xref-rows">${xrefs.map(xrefRowHtml).join("")}</div>`
+    : `<div id="xref-rows"><p class="hint">${t("browser.xrefNone")}</p></div>`;
   infoEl.innerHTML =
     `<div class="xref-head">` +
     `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "to" ? "active" : ""}" data-d="to">${t("browser.xrefTo")}</button>` +
@@ -491,19 +542,16 @@ async function renderXrefs(): Promise<void> {
           `<div class="info-row"><span class="info-k">${k}</span><span class="info-v mono">${v}</span></div>`,
       )
       .join("") +
+    `<details class="outline-box" id="string-sites"><summary class="info-k">${t("search.strings")}</summary></details>` +
     xrefHtml;
+  addXrefMore(infoEl);
   for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-dir")) {
     b.addEventListener("click", () => {
       xrefDir = b.dataset.d ?? "to";
       void renderXrefs();
     });
   }
-  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-row")) {
-    b.addEventListener("click", () => {
-      const d = b.dataset.desc ?? "";
-      if (d && !d.includes("->")) void openSessionClass(d);
-    });
-  }
+  bindXrefRows(infoEl);
   void renderOutline(infoEl);
   renderCallsBlock(infoEl);
 }
@@ -1046,18 +1094,20 @@ let searchState: { kind: string; q: string; cursor: string | null } | null = nul
 async function showStringSites(item: { value?: string; sites?: { methodDescriptor?: string; at?: string }[] }): Promise<void> {
   const infoEl = el<HTMLElement>("browser-info");
   const sites = item.sites ?? [];
-  infoEl.innerHTML =
+  const box = infoEl.querySelector<HTMLElement>("#string-sites");
+  if (!box) return;
+  box.innerHTML =
     `<div class="info-row"><span class="info-k">${t("search.strings")}</span><span class="info-v mono">${item.value ?? ""}</span></div>` +
     (sites.length
       ? sites
           .map(
-            (s) =>
-              `<button type="button" class="xref-row mono" data-desc="${classOfDescriptor(s.methodDescriptor ?? "")}">` +
-              `${s.methodDescriptor ?? ""}${s.at ? ` <span class="xref-at">@${s.at}</span>` : ""}</button>`,
+            (st) =>
+              `<button type="button" class="xref-row mono" data-desc="${classOfDescriptor(st.methodDescriptor ?? "")}">` +
+              `${st.methodDescriptor ?? ""}${st.at ? ` <span class="xref-at">@${st.at}</span>` : ""}</button>`,
           )
           .join("")
-      : "");
-  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-row")) {
+      : `<p class="hint">${t("search.noResult")}</p>`);
+  for (const b of box.querySelectorAll<HTMLButtonElement>(".xref-row")) {
     b.addEventListener("click", () => {
       const d = b.dataset.desc ?? "";
       if (d.startsWith("L")) void openSessionClass(d);
@@ -1165,7 +1215,83 @@ function addLoadMore(treeEl: HTMLElement): void {
   treeEl.appendChild(btn);
 }
 
+/** 组合搜索：字符串 + 符号 + 资源（常量仅在数字/十六进制输入时）并行汇总 */
+async function runCombinedSearch(q: string): Promise<void> {
+  const treeEl = el<HTMLElement>("browser-tree");
+  if (!sessionId) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("search.needSession")}</div>`;
+    return;
+  }
+  treeEl.innerHTML = "";
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "tree-file";
+  back.textContent = t("search.back");
+  back.addEventListener("click", () => renderSessionTree(""));
+  treeEl.appendChild(back);
+
+  const isInt = /^-?\d+$/.test(q);
+  const tasks: { kind: string; run: () => Promise<SearchRow[]> }[] = [
+    {
+      kind: "strings",
+      run: async () => {
+        const page = await fetchSearchPage("strings", q, null);
+        return page.rows.map((r) => ({ ...r, label: `🔤 ${r.label}` }));
+      },
+    },
+    {
+      kind: "symbols",
+      run: async () => {
+        const page = await fetchSearchPage("symbols", q, null);
+        return page.rows.map((r) => ({ ...r, label: `🅒 ${r.label}` }));
+      },
+    },
+    {
+      kind: "resources",
+      run: async () => {
+        const page = await fetchSearchPage("resources", q, null);
+        return page.rows.map((r) => ({ ...r, label: `📦 ${r.label}` }));
+      },
+    },
+  ];
+  if (isInt || /^[0-9a-fA-F]{4,}$/.test(q)) {
+    tasks.push({
+      kind: "constants",
+      run: async () => {
+        const page = await fetchSearchPage("constants", q, null);
+        return page.rows.map((r) => ({ ...r, label: `🔢 ${r.label}` }));
+      },
+    });
+  }
+
+  const settled = await Promise.allSettled(tasks.map((t) => t.run()));
+  const rows: SearchRow[] = [];
+  const failed: string[] = [];
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") rows.push(...r.value);
+    else failed.push(tasks[i].kind);
+  });
+
+  if (rows.length === 0) {
+    treeEl.insertAdjacentHTML(
+      "beforeend",
+      `<div class="browser-empty hint">${t("search.noResult")}</div>`,
+    );
+    return;
+  }
+  appendSearchRows(treeEl, rows);
+  const total = treeEl.querySelectorAll(".search-result").length;
+  treeEl.insertAdjacentHTML(
+    "beforeend",
+    `<div class="hint search-total">${t("search.combinedTotal", { n: String(total) })}</div>`,
+  );
+}
+
 async function runSessionSearch(kind: string, q: string): Promise<void> {
+  if (kind === "all") {
+    await runCombinedSearch(q);
+    return;
+  }
   const treeEl = el<HTMLElement>("browser-tree");
   if (!sessionId) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("search.needSession")}</div>`;

@@ -18,7 +18,9 @@
 ## 🚧 阶段三 · 逆向工作流深化（进行中）
 - [x] 调用面板：dexrs/findCalls 调用点（类/方法模式）+ dexrs/findCallPath 调用链（from 当前类/方法 → 目标，depth 4 / 8 条路径，步骤可点击跳类）
 - [x] Kotlin 反编译目标：分析页选择 Java/Kotlin，session_open 透传 dexrs/openProject target；Java 视图按目标取 .kt/.java
-- [ ] 组合搜索结果汇总（字符串+符号+常量一次搜）
+- [x] 组合搜索汇总：搜索类型新增「全部」，字符串+符号+资源并行汇总（数字/长十六进制输入追加常量），Promise.allSettled 容错，带类型徽标与总数
+- [x] 交叉引用分页：dexrs/references nextCursor + 加载更多
+- [x] 字符串引用展示区块化（不再覆盖右栏概要/大纲）
 - [ ] 会话多项目 / dexrs/listProjects 支持（如 dexrs 支持）
 
 - [ ] 基于 `dexrs serve` 守护模式的会话管理（打开 APK 时按需拉起、退出回收）
