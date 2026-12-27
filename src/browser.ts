@@ -704,6 +704,47 @@ function wireXrefChips(infoEl: HTMLElement): void {
   });
 }
 
+// ---------- 右栏 Tab 化（概要 / xref / 调用图） ----------
+type InfoTab = "summary" | "xref" | "calls";
+let infoTab: InfoTab = "summary";
+let callPathDir: "callee" | "caller" = "callee";
+let callPathDepth = 2;
+
+function infoTabsHtml(): string {
+  const tabs: { id: InfoTab; label: string }[] = [
+    { id: "summary", label: t("info.tabSummary") },
+    { id: "xref", label: t("info.tabXref") },
+    { id: "calls", label: t("info.tabCalls") },
+  ];
+  return (
+    `<div class="info-tabs">` +
+    tabs
+      .map(
+        (tb) =>
+          `<button type="button" class="info-tab${infoTab === tb.id ? " on" : ""}" data-tab="${tb.id}">${tb.label}</button>`,
+      )
+      .join("") +
+    `</div>` +
+    `<div id="info-tab-summary" class="${infoTab === "summary" ? "" : "hidden"}"></div>` +
+    `<div id="info-tab-xref" class="${infoTab === "xref" ? "" : "hidden"}"></div>` +
+    `<div id="info-tab-calls" class="${infoTab === "calls" ? "" : "hidden"}"></div>`
+  );
+}
+
+function wireInfoTabs(infoEl: HTMLElement): void {
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".info-tab")) {
+    b.addEventListener("click", () => {
+      infoTab = (b.dataset.tab ?? "summary") as InfoTab;
+      for (const tb of infoEl.querySelectorAll<HTMLButtonElement>(".info-tab")) {
+        tb.classList.toggle("on", tb.dataset.tab === infoTab);
+      }
+      for (const id of ["summary", "xref", "calls"]) {
+        infoEl.querySelector(`#info-tab-${id}`)?.classList.toggle("hidden", id !== infoTab);
+      }
+    });
+  }
+}
+
 async function renderXrefs(): Promise<void> {
   const infoEl = el<HTMLElement>("browser-info");
   const rows: [string, string][] = [
@@ -732,10 +773,8 @@ async function renderXrefs(): Promise<void> {
     ? xrefKindChipsHtml(kinds) + `<div id="xref-rows">${xrefs.map(xrefRowHtml).join("")}</div>`
     : `<div id="xref-rows"><p class="hint">${t("browser.xrefNone")}</p></div>`;
   infoEl.innerHTML =
-    `<div class="xref-head">` +
-    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "to" ? "active" : ""}" data-d="to">${t("browser.xrefTo")}</button>` +
-    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "from" ? "active" : ""}" data-d="from">${t("browser.xrefFrom")}</button>` +
-    `</div>` +
+    infoTabsHtml() +
+    `<div id="info-tab-summary" class="${infoTab === "summary" ? "" : "hidden"}">` +
     rows
       .map(
         ([k, v]) =>
@@ -743,8 +782,17 @@ async function renderXrefs(): Promise<void> {
       )
       .join("") +
     `<details class="outline-box" id="string-sites"><summary class="info-k">${t("search.strings")}</summary></details>` +
-    xrefHtml;
+    `</div>` +
+    `<div id="info-tab-xref" class="${infoTab === "xref" ? "" : "hidden"}">` +
+    `<div class="xref-head">` +
+    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "to" ? "active" : ""}" data-d="to">${t("browser.xrefTo")}</button>` +
+    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "from" ? "active" : ""}" data-d="from">${t("browser.xrefFrom")}</button>` +
+    `</div>` +
+    xrefHtml +
+    `</div>` +
+    `<div id="info-tab-calls" class="${infoTab === "calls" ? "" : "hidden"}"></div>`;
   addXrefMore(infoEl);
+  wireInfoTabs(infoEl);
   wireXrefChips(infoEl);
   for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-dir")) {
     b.addEventListener("click", () => {
@@ -881,16 +929,21 @@ function renderCallsBlock(infoEl: HTMLElement): void {
   const isMethod = curDescriptor.includes("->");
   const targetForFind = isMethod ? undefined : curDescriptor;
   const methodPattern = isMethod ? curDescriptor : undefined;
-  const html =
-    `<details class="outline-box"><summary class="info-k">${t("calls.title")}</summary>` +
+  const box = infoEl.querySelector<HTMLElement>("#info-tab-calls");
+  if (!box) return;
+  box.innerHTML =
+    `<div class="chiprow">` +
+    `<button type="button" class="chip${callPathDir === "callee" ? " on" : ""}" data-dir="callee">${t("calls.dirCallee")}</button>` +
+    `<button type="button" class="chip${callPathDir === "caller" ? " on" : ""}" data-dir="caller">${t("calls.dirCaller")}</button>` +
+    `<span class="calls-sep"></span>` +
+    [2, 3, 4].map((d) => `<button type="button" class="chip${callPathDepth === d ? " on" : ""}" data-depth="${d}">${t("calls.depth", { n: String(d) })}</button>`).join("") +
+    `</div>` +
     `<button type="button" id="btn-find-calls" class="ghost-btn small">${t("calls.sites")}</button>` +
     `<div class="calls-path-row">` +
     `<input id="calls-path-to" type="text" placeholder="${t("calls.toPh")}" class="mono" autocomplete="off" />` +
     `<button type="button" id="btn-call-path" class="ghost-btn small">${t("calls.search")}</button>` +
     `</div>` +
-    `<div id="calls-result"></div>` +
-    `</details>`;
-  infoEl.insertAdjacentHTML("beforeend", html);
+    `<div id="calls-result"></div>`;
 
   const renderSites = (items: CallSite[]): void => {
     const box = infoEl.querySelector<HTMLElement>("#calls-result")!;
@@ -938,7 +991,12 @@ function renderCallsBlock(infoEl: HTMLElement): void {
           visitedNodes?: number;
         }>(
           "dexrs/findCallPath",
-          { from: curDescriptor, to, maxDepth: 4, maxPaths: 8 },
+          {
+            from: callPathDir === "callee" ? curDescriptor : to,
+            to: callPathDir === "callee" ? to : curDescriptor,
+            maxDepth: callPathDepth,
+            maxPaths: 8,
+          },
           120_000,
         );
         const paths = res.paths ?? [];
