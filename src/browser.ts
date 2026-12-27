@@ -175,7 +175,7 @@ interface XrefItem {
   at: string | null;
 }
 
-async function lspRequest<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
+export async function lspRequest<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
   return invoke<T>("session_request", {
     sessionId,
     method,

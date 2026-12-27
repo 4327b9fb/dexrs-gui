@@ -4,7 +4,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText, paletteSymbolSearch, openSessionClass } from "./browser";
+import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText, paletteSymbolSearch, openSessionClass, lspRequest } from "./browser";
 import { notify } from "./toast";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -45,17 +45,20 @@ function $<T extends HTMLElement>(id: string): T {
 function show(el: HTMLElement, on = true): void {
   el.classList.toggle("hidden", !on);
 }
-type ViewId = "home" | "wizard" | "browser" | "agent";
+type ViewId = "home" | "overview" | "wizard" | "browser" | "agent";
 let refreshMcpHook: () => Promise<void> = async () => {};
+let renderOverviewHook: () => Promise<void> = async () => {};
 function switchView(view: ViewId): void {
   show($<HTMLElement>("home-view"), view === "home");
+  show($<HTMLElement>("overview-view"), view === "overview");
   show($<HTMLElement>("wizard"), view === "wizard");
   show($<HTMLElement>("browser-view"), view === "browser");
   show($<HTMLElement>("agent-view"), view === "agent");
-  for (const id of ["rail-home", "rail-wizard", "rail-browser", "rail-agent"]) {
+  for (const id of ["rail-home", "rail-overview", "rail-wizard", "rail-browser", "rail-agent"]) {
     el(id).classList.toggle("active", id === `rail-${view}`);
   }
   if (view === "home") renderHome();
+  if (view === "overview") void renderOverviewHook();
   if (view === "agent") void refreshMcpHook();
 }
 function el(id: string): HTMLElement {
@@ -226,6 +229,40 @@ function renderHomeRecent(): void {
     });
     box.appendChild(row);
   }
+}
+
+async function fetchOverview(): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await lspRequest<{ manifest?: Record<string, unknown> }>("dexrs/manifest", {}, 60_000);
+    return res.manifest ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function renderOverview(): Promise<void> {
+  const empty = $<HTMLElement>("ov-empty");
+  const body = $<HTMLElement>("ov-body");
+  const has = hasActiveSession();
+  show(empty, !has);
+  show(body, has);
+  $<HTMLElement>("rail-overview").hidden = !has;
+  if (!has) return;
+  const m = await fetchOverview();
+  const rec = m ?? {};
+  const pkg = String(rec["package"] ?? rec["pkg"] ?? sessionStatusText() ?? "?");
+  $<HTMLElement>("ov-pkg").textContent = `📦 ${pkg}`;
+  $<HTMLElement>("ov-version").textContent = `${rec["versionName"] ?? rec["version_name"] ?? "?"} (${rec["versionCode"] ?? rec["version_code"] ?? "?"})`;
+  $<HTMLElement>("ov-sdk").textContent = `min ${rec["minSdk"] ?? "?"} · target ${rec["targetSdk"] ?? "?"}`;
+  const perms = (rec["permissions"] ?? rec["usesPermissions"]) as string[] | undefined;
+  $<HTMLElement>("ov-perms").textContent = String(perms?.length ?? 0);
+  const comps = (rec["components"] ?? []) as { name?: string; kind?: string; exported?: boolean }[];
+  $<HTMLElement>("ov-comps").textContent = String(comps.length);
+  const exp = comps.filter((c) => c.exported);
+  const expBox = $<HTMLElement>("ov-exported");
+  expBox.innerHTML = exp.length
+    ? exp.map((c) => `<div class="ov-exp-row">${c.kind ? `<span class="xref-kind">${c.kind}</span>` : ""}${c.name ?? "?"}</div>`).join("")
+    : `<div class="ov-exp-row" style="color:var(--faint)">—</div>`;
 }
 
 function renderHomeStatus(): void {
@@ -903,6 +940,17 @@ function wireHome(): void {
     void openSettings();
   });
   wirePalette();
+  document.addEventListener("dexrs-gui:session-changed", () => {
+    const has = hasActiveSession();
+    $<HTMLElement>("rail-overview").hidden = !has;
+    $<HTMLElement>("btn-ov-code").addEventListener("click", () => switchView("browser"));
+    $<HTMLElement>("btn-ov-eval").addEventListener("click", () => {
+      switchView("browser");
+      document.dispatchEvent(new CustomEvent("dexrs-gui:open-eval"));
+    });
+    $<HTMLElement>("btn-ov-agent").addEventListener("click", () => switchView("agent"));
+  });
+  renderOverviewHook = renderOverview;
   // init 时默认首页；后台预载上次浏览目录
   switchView("home");
 }

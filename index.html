@@ -61,6 +61,7 @@
       <div id="shell">
       <nav id="rail" aria-label="workspace">
         <button id="rail-home" class="railbtn active" type="button" data-view="home" data-i18n-title="view.home">🏠<span class="tip" data-i18n="view.home"></span></button>
+        <button id="rail-overview" class="railbtn" type="button" data-view="overview" data-i18n-title="view.overview" hidden>📊<span class="tip" data-i18n="view.overview"></span></button>
         <button id="rail-wizard" class="railbtn" type="button" data-view="wizard" data-i18n-title="view.wizard">⚙️<span class="tip" data-i18n="view.wizard"></span></button>
         <button id="rail-browser" class="railbtn" type="button" data-view="browser" data-i18n-title="view.browser">📄<span class="tip" data-i18n="view.browser"></span></button>
         <button id="rail-agent" class="railbtn" type="button" data-view="agent" data-i18n-title="view.agent">🤖<span class="tip" data-i18n="view.agent"></span></button>
@@ -210,6 +211,25 @@
         </section>
 
 
+        <section id="overview-view" class="panel hidden">
+          <div id="ov-empty" class="home-empty" data-i18n="overview.empty"></div>
+          <div id="ov-body" class="hidden">
+            <div class="ov-title mono" id="ov-pkg"></div>
+            <div class="ov-grid">
+              <div class="ov-card"><div class="ov-k" data-i18n="ov.version"></div><div class="ov-v mono" id="ov-version"></div></div>
+              <div class="ov-card"><div class="ov-k" data-i18n="ov.sdk"></div><div class="ov-v mono" id="ov-sdk"></div></div>
+              <div class="ov-card"><div class="ov-k" data-i18n="ov.perms"></div><div class="ov-v mono" id="ov-perms"></div></div>
+              <div class="ov-card"><div class="ov-k" data-i18n="ov.components"></div><div class="ov-v mono" id="ov-comps"></div></div>
+            </div>
+            <div class="ov-k" data-i18n="ov.exported" style="margin-top:14px"></div>
+            <div id="ov-exported" class="ov-exp mono"></div>
+            <div class="home-actions" style="margin-top:16px">
+              <button id="btn-ov-code" class="primary-btn" type="button" data-i18n="ov.goCode"></button>
+              <button id="btn-ov-eval" class="ghost-btn" type="button" data-i18n="ov.goEval"></button>
+              <button id="btn-ov-agent" class="ghost-btn" type="button" data-i18n="ov.goAgent"></button>
+            </div>
+          </div>
+        </section>
         <div id="agent-view" class="panel hidden">
         <h2 style="margin-bottom:4px" data-i18n="mcp.title"></h2>
         <p class="hint" data-i18n="mcp.desc"></p>

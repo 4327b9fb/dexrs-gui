@@ -2037,3 +2037,22 @@ select:focus {
   0% { margin-left: -34%; }
   100% { margin-left: 100%; }
 }
+
+/* ---------- 概览页 ---------- */
+#overview-view { max-width: 760px; }
+.ov-title { font-size: 16px; font-weight: 600; margin-bottom: 14px; overflow: hidden; text-overflow: ellipsis; }
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.ov-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.ov-k { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; }
+.ov-v { font-size: 13px; margin-top: 4px; word-break: break-all; }
+.ov-exp { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ov-exp-row {
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
