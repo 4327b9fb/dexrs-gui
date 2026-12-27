@@ -1272,3 +1272,42 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.eval-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: start;
+  margin-top: 6px;
+}
+
+.eval-grid .field-label {
+  margin: 0;
+  padding-top: 6px;
+}
+
+.eval-grid input,
+.eval-grid textarea {
+  width: 100%;
+}
+
+.caller-row {
+  display: flex;
+  gap: 6px;
+}
+
+.caller-row input {
+  min-width: 0;
+}
+
+.caller-row input:first-child {
+  flex: 2;
+}
+
+.caller-row input:last-child {
+  flex: 1;
+}
+
+#eval-script-box textarea {
+  width: 100%;
+}

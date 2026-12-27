@@ -55,8 +55,9 @@
 ## 🚧 阶段四 · 沙箱求值深化（进行中，edbff72）
 - [x] eval 产物/事件浏览：captured_artifacts（kind/path/size，base64 内联可保存至本地）+ captured_events 摘要；missing_env 建议打桩一键填入编辑器
 - [x] 修复：Windows 下 dexrs 版本检测与 tar 解压闪烁命令行窗口（CREATE_NO_WINDOW）
-- [ ] JS 脚本（`--script`）：LSP eval 不支持 script 参数（CLI 专属），需评估走 CLI 桥接或等 dexrs 服务端支持
-- [ ] `unpack` 报告（unpack-report.json）结构化展示
+- [x] eval 全参数补齐：minSdk / maxFuel / maxDepth / caller / captureCalls / setupCalls / httpMocks / vfsSeeds（前端校验 JSON，非空才发送）
+- [x] JS 脚本 CLI 桥接（方案 A，仅 macOS/Linux）：脚本编辑器 → save_eval_script 落盘 → `dexrs eval --input --script --json --dump-artifacts` 任务流式日志 → 打开产物目录；Windows 检测 script_supported=false 显示说明（dexrs --script 结构性不支持 Windows：tmpfs/QuickJS 子进程）
+- [ ] `unpack` 报告（unpack-report.json）结构化展示 — 下一个实现项
 
 ## 🧰 工程化
 - [ ] 应用内检查并更新 dexrs 版本（比对本地与 GitHub latest release，一键升级）— 建议下一个实现

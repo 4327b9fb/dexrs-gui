@@ -47,6 +47,8 @@ pub fn run() {
             session::session_notify,
             session::session_close,
             artifacts::save_eval_artifact,
+            artifacts::save_eval_script,
+            artifacts::script_supported,
         ])
         .run(tauri::generate_context!())
         .expect("error while running dexrs-gui");

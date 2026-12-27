@@ -4,6 +4,7 @@
 //! 数据来源是向导任务（export / decompile / disasm -o 目录）或手动选择的目录。
 
 import { invoke } from "@tauri-apps/api/core";
+import { runDexrs, onDexrsOutput } from "./api";
 import { save } from "@tauri-apps/plugin-dialog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n";
@@ -31,6 +32,7 @@ type BrowserMode = "dir" | "session";
 let mode: BrowserMode = "dir";
 let sessionId = "";
 let sessionTarget = "java";
+let sessionInput = "";
 let evalSessionId: string | null = null;
 let sessionProjectId = "";
 let sessionCacheDir = "";
@@ -968,6 +970,55 @@ async function runEval(): Promise<void> {
     }
   }
 
+  // 数值与 caller / captureCalls / setupCalls / httpMocks / vfsSeeds
+  const num = (id: string, label: string): number | undefined => {
+    const v = el<HTMLInputElement>(id).value.trim();
+    if (!v) return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 1) throw new Error(`${label}: ${v}`);
+    return n;
+  };
+  let advanced: Record<string, unknown> = {};
+  try {
+    const minSdk = el<HTMLInputElement>("eval-min-sdk").value.trim();
+    if (minSdk) advanced.minSdk = Number(minSdk);
+    const maxFuel = num("eval-max-fuel", "maxFuel");
+    if (maxFuel) advanced.maxFuel = maxFuel;
+    const maxDepth = num("eval-max-depth", "maxDepth");
+    if (maxDepth) advanced.maxDepth = maxDepth;
+    const cClass = el<HTMLInputElement>("eval-caller-class").value.trim();
+    const cMethod = el<HTMLInputElement>("eval-caller-method").value.trim();
+    if (cClass || cMethod) {
+      if (!cClass || !cMethod) throw new Error("caller: class + method 必须同时填写");
+      advanced.caller = { class: cClass, method: cMethod };
+    }
+    const rawCapture = el<HTMLInputElement>("eval-capture-calls").value.trim();
+    const captureCalls = rawCapture
+      ? rawCapture.split(",").map((x) => x.trim()).filter(Boolean)
+      : [];
+    if (captureCalls.length) advanced.captureCalls = captureCalls;
+    const parseArea = (id: string, name: string, check: (v: unknown) => boolean): unknown[] | Record<string, unknown> => {
+      const raw = el<HTMLTextAreaElement>(id).value.trim();
+      if (!raw) return undefined as unknown as Record<string, unknown>;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!check(parsed)) throw new Error(name);
+      return parsed as unknown[] | Record<string, unknown>;
+    };
+    const setupCalls = parseArea("eval-setup-calls", "setupCalls", Array.isArray);
+    if (setupCalls) advanced.setupCalls = setupCalls;
+    const httpMocks = parseArea("eval-http-mocks", "httpMocks", Array.isArray);
+    if (httpMocks) advanced.httpMocks = httpMocks;
+    const vfsSeeds = parseArea(
+      "eval-vfs-seeds",
+      "vfsSeeds",
+      (v): boolean => v !== null && typeof v === "object" && !Array.isArray(v),
+    );
+    if (vfsSeeds) advanced.vfsSeeds = vfsSeeds;
+  } catch (err) {
+    out.textContent = t("eval.badJson", { name: err instanceof Error ? err.message.split(":")[0] : "?", err: String(err) });
+    return;
+  }
+
   out.textContent = t("eval.running");
   try {
     const sid = await ensureEvalSession();
@@ -981,6 +1032,7 @@ async function runEval(): Promise<void> {
         ...(presets.length ? { presets } : {}),
         ...(wildcardMocks.length ? { wildcardMocks } : {}),
         ...(mocks.length ? { mocks } : {}),
+        ...advanced,
       },
       180_000,
     );
@@ -1019,6 +1071,74 @@ function openEvalModal(): void {
   show(el<HTMLElement>("eval-modal"), true);
 }
 
+// ---------- JS 脚本（CLI 桥接，仅 Unix 平台） ----------
+interface EvalScriptPaths {
+  script_path: string;
+  artifacts_dir: string;
+}
+
+let scriptArtifactsDir = "";
+let scriptTaskId = "";
+let scriptUnlisten: (() => void) | null = null;
+
+async function runEvalScript(): Promise<void> {
+  const log = el<HTMLElement>("eval-script-log");
+  const code = el<HTMLTextAreaElement>("eval-script-code").value;
+  if (!code.trim()) {
+    log.textContent = t("eval.needMethod");
+    return;
+  }
+  const btn = el<HTMLButtonElement>("btn-eval-script-run");
+  btn.disabled = true;
+  log.textContent = t("eval.scriptRunning");
+  try {
+    const paths = await invoke<EvalScriptPaths>("save_eval_script", { content: code });
+    scriptArtifactsDir = paths.artifacts_dir;
+    scriptTaskId = `script-${Date.now()}`;
+    if (!scriptUnlisten) {
+      scriptUnlisten = await onDexrsOutput((e) => {
+        if (e.task_id !== scriptTaskId) return;
+        log.textContent += e.line + "\n";
+        log.scrollTop = log.scrollHeight;
+      });
+    }
+    const outcome = await runDexrs(scriptTaskId, [
+      "eval",
+      sessionInput,
+      "--script",
+      paths.script_path,
+      "--json",
+      "--dump-artifacts",
+      paths.artifacts_dir,
+    ]);
+    log.textContent += t("eval.scriptDone", { code: String(outcome.exit_code ?? "?") }) + "\n";
+    const artBtn = el<HTMLButtonElement>("btn-eval-script-artifacts");
+    artBtn.hidden = false;
+    artBtn.onclick = () => void openOutputDir(scriptArtifactsDir);
+  } catch (err) {
+    log.textContent += `${t("browser.loadFail", { err: String(err) })}\n`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function initScriptTab(): Promise<void> {
+  const box = el<HTMLElement>("eval-script-box");
+  const hint = el<HTMLElement>("eval-script-hint");
+  try {
+    const supported: boolean = (await invoke<unknown>("script_supported")) === true;
+    box.hidden = !supported;
+    if (!supported) {
+      hint.textContent = t("eval.scriptWin");
+      return;
+    }
+  } catch {
+    box.hidden = true;
+    return;
+  }
+  hint.textContent = t("eval.scriptPh");
+}
+
 /** 主界面「交互分析」入口 */
 export async function openSessionInput(input: string): Promise<void> {
   await openSession(input);
@@ -1041,6 +1161,7 @@ async function openSession(input: string): Promise<void> {
       input: string;
     }>("session_open", { input, target: targetSel?.value ?? "java" });
     sessionId = info.session_id;
+    sessionInput = info.input ?? "";
     sessionTarget = info.target ?? "java";
     sessionProjectId = info.project_id ?? "";
     sessionCacheDir = info.cache_dir ?? "";
@@ -1799,6 +1920,8 @@ export function wireBrowser(): void {
   el<HTMLButtonElement>("btn-close-eval").addEventListener("click", () => show(el<HTMLElement>("eval-modal"), false));
   el<HTMLButtonElement>("btn-eval-run").addEventListener("click", () => void runEval());
   el<HTMLButtonElement>("btn-eval-close-session").addEventListener("click", () => void closeEvalSession());
+  el<HTMLButtonElement>("btn-eval-script-run").addEventListener("click", () => void runEvalScript());
+  void initScriptTab();
   for (const chip of document.querySelectorAll<HTMLButtonElement>("#eval-presets .chip")) {
     chip.addEventListener("click", () => chip.classList.toggle("active"));
   }

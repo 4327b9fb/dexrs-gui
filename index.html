@@ -216,6 +216,30 @@
             </div>
             <input id="eval-wildcard" type="text" class="mono" data-i18n-placeholder="eval.wildcardPh" autocomplete="off" />
             <textarea id="eval-mocks" rows="3" class="mono" data-i18n-placeholder="eval.mocksPh" spellcheck="false"></textarea>
+            <details class="outline-box" id="eval-advanced">
+              <summary data-i18n="eval.advanced"></summary>
+              <div class="eval-grid">
+                <label class="field-label" data-i18n="eval.minSdk"></label>
+                <input id="eval-min-sdk" type="number" min="1" max="36" placeholder="21" />
+                <label class="field-label" data-i18n="eval.maxFuel"></label>
+                <input id="eval-max-fuel" type="number" min="1" placeholder="默认" />
+                <label class="field-label" data-i18n="eval.maxDepth"></label>
+                <input id="eval-max-depth" type="number" min="1" max="64" placeholder="默认" />
+                <label class="field-label" data-i18n="eval.caller"></label>
+                <div class="caller-row">
+                  <input id="eval-caller-class" type="text" class="mono" placeholder="Lcom/a/B;" autocomplete="off" />
+                  <input id="eval-caller-method" type="text" class="mono" placeholder="run" autocomplete="off" />
+                </div>
+                <label class="field-label" data-i18n="eval.captureCalls"></label>
+                <input id="eval-capture-calls" type="text" class="mono" data-i18n-placeholder="eval.captureCallsPh" autocomplete="off" />
+                <label class="field-label" data-i18n="eval.setupCalls"></label>
+                <textarea id="eval-setup-calls" rows="2" class="mono" data-i18n-placeholder="eval.setupCallsPh" spellcheck="false"></textarea>
+                <label class="field-label" data-i18n="eval.httpMocks"></label>
+                <textarea id="eval-http-mocks" rows="2" class="mono" data-i18n-placeholder="eval.httpMocksPh" spellcheck="false"></textarea>
+                <label class="field-label" data-i18n="eval.vfsSeeds"></label>
+                <textarea id="eval-vfs-seeds" rows="2" class="mono" data-i18n-placeholder="eval.vfsSeedsPh" spellcheck="false"></textarea>
+              </div>
+            </details>
             <div class="eval-row">
               <label class="check"><input id="eval-trace" type="checkbox" /> <span data-i18n="eval.trace"></span></label>
               <button id="btn-eval-run" class="primary-btn" type="button" data-i18n="eval.run"></button>
@@ -223,6 +247,16 @@
             </div>
             <pre id="eval-result" class="mono eval-result"></pre>
             <div id="eval-extras"></div>
+            <details class="outline-box" id="eval-script-box" hidden>
+              <summary data-i18n="eval.script"></summary>
+              <p class="hint" id="eval-script-hint"></p>
+              <textarea id="eval-script-code" rows="8" class="mono" data-i18n-placeholder="eval.scriptPh" spellcheck="false"></textarea>
+              <div class="eval-row">
+                <button id="btn-eval-script-run" class="primary-btn" type="button" data-i18n="eval.scriptRun"></button>
+                <button id="btn-eval-script-artifacts" class="ghost-btn" type="button" hidden data-i18n="eval.openArtifacts"></button>
+              </div>
+              <pre id="eval-script-log" class="mono eval-result"></pre>
+            </details>
           </div>
         </div>
       </div>
