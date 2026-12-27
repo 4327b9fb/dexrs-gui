@@ -14,11 +14,6 @@
           <span class="brand-mark">dx</span>
           <span class="brand-name">Dexrs GUI</span>
         </div>
-        <nav class="view-tabs" role="tablist">
-          <button id="tab-home" class="view-tab active" type="button" data-view="home" data-i18n="view.home"></button>
-          <button id="tab-wizard" class="view-tab" type="button" data-view="wizard" data-i18n="view.wizard"></button>
-          <button id="tab-browser" class="view-tab" type="button" data-view="browser" data-i18n="view.browser"></button>
-        </nav>
         <div class="topbar-right">
           <label class="lang-label" for="lang-select" data-i18n="lang.label"></label>
           <select id="lang-select" aria-label="Language"></select>
@@ -63,6 +58,13 @@
         <button id="btn-home-dl" class="primary-btn" type="button" data-i18n="home.download"></button>
         <button id="btn-home-useexisting" class="ghost-btn" type="button" data-i18n="home.useExisting"></button>
       </div>
+      <div id="shell">
+      <nav id="rail" aria-label="workspace">
+        <button id="rail-home" class="railbtn active" type="button" data-view="home" data-i18n-title="view.home">🏠<span class="tip" data-i18n="view.home"></span></button>
+        <button id="rail-wizard" class="railbtn" type="button" data-view="wizard" data-i18n-title="view.wizard">⚙️<span class="tip" data-i18n="view.wizard"></span></button>
+        <button id="rail-browser" class="railbtn" type="button" data-view="browser" data-i18n-title="view.browser">📄<span class="tip" data-i18n="view.browser"></span></button>
+        <button id="rail-agent" class="railbtn" type="button" data-view="agent" data-i18n-title="view.agent">🤖<span class="tip" data-i18n="view.agent"></span></button>
+      </nav>
       <main id="layout">
         <section id="home-view" class="panel">
           <div class="home-actions" id="home-actions">
@@ -203,22 +205,9 @@
         </section>
 
 
-      </main>
-      <div id="statusbar">
-        <span id="sb-dexrs"></span>
-        <span id="sb-session"></span>
-        <span id="sb-mcp" class="hidden"></span>
-        <span class="sb-sp"></span>
-        <span id="sb-msg"></span>
-      </div>
-
-      <!-- Download progress dialog -->
-      <div id="mcp-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h2 data-i18n="mcp.title"></h2>
-          <button id="btn-close-mcp" class="ghost-btn small" type="button">✕</button>
-        </div>
+        <div id="agent-view" class="panel hidden">
+        <h2 style="margin-bottom:4px" data-i18n="mcp.title"></h2>
+        <p class="hint" data-i18n="mcp.desc"></p>
         <p class="hint" data-i18n="mcp.desc"></p>
         <label class="field-label" for="mcp-input" data-i18n="mcp.input"></label>
         <input id="mcp-input" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/app.apk" />
@@ -239,8 +228,19 @@
         </div>
         <p class="hint" data-i18n="mcp.tools"></p>
       </div>
-    </div>
-    <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true">
+        </div>
+      </div>
+      </main>
+      <div id="statusbar">
+        <span id="sb-dexrs"></span>
+        <span id="sb-session"></span>
+        <span id="sb-mcp" class="hidden"></span>
+        <span class="sb-sp"></span>
+        <span id="sb-msg"></span>
+      </div>
+
+      <!-- Download progress dialog -->
+      <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-head">
             <h2 data-i18n="dl.title"></h2>

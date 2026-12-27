@@ -44,15 +44,18 @@ function $<T extends HTMLElement>(id: string): T {
 function show(el: HTMLElement, on = true): void {
   el.classList.toggle("hidden", !on);
 }
-type ViewId = "home" | "wizard" | "browser";
+type ViewId = "home" | "wizard" | "browser" | "agent";
+let refreshMcpHook: () => Promise<void> = async () => {};
 function switchView(view: ViewId): void {
   show($<HTMLElement>("home-view"), view === "home");
   show($<HTMLElement>("wizard"), view === "wizard");
   show($<HTMLElement>("browser-view"), view === "browser");
-  for (const id of ["tab-home", "tab-wizard", "tab-browser"]) {
-    el(id).classList.toggle("active", id === `tab-${view}`);
+  show($<HTMLElement>("agent-view"), view === "agent");
+  for (const id of ["rail-home", "rail-wizard", "rail-browser", "rail-agent"]) {
+    el(id).classList.toggle("active", id === `rail-${view}`);
   }
   if (view === "home") renderHome();
+  if (view === "agent") void refreshMcpHook();
 }
 function el(id: string): HTMLElement {
   const e = document.getElementById(id);
@@ -704,9 +707,6 @@ async function doTestProxy(): Promise<void> {
 
 // ---------- home ----------
 function wireHome(): void {
-  el("tab-home").addEventListener("click", () => {
-    switchView(el("tab-home").dataset.view as ViewId);
-  });
   $<HTMLButtonElement>("btn-home-apk").addEventListener("click", () => {
     void (async () => {
       await pickFile();
@@ -787,9 +787,9 @@ function onLanguageChange(): void {
 // ---------- wiring ----------
 function wire(): void {
   // view tabs & browser
-  for (const id of ["tab-wizard", "tab-browser"]) {
+  for (const id of ["rail-home", "rail-wizard", "rail-browser", "rail-agent"]) {
     el(id).addEventListener("click", () => {
-      switchView((el(id).dataset.view ?? "wizard") as ViewId);
+      switchView((el(id).dataset.view ?? "home") as ViewId);
     });
   }
   wireBrowser();
@@ -1012,8 +1012,15 @@ function wire(): void {
     el2.textContent = st.running
       ? t("mcp.running", { port: String(st.port), input: st.input })
       : t("mcp.stopped");
+    const sb = $<HTMLElement>("sb-mcp");
+    if (st.running) {
+      sb.innerHTML = `<i class="sb-dot up"></i>MCP :${st.port}`;
+      sb.classList.remove("hidden");
+    } else {
+      sb.classList.add("hidden");
+    }
   };
-  const refreshMcp = async (): Promise<void> => {
+  refreshMcpHook = async (): Promise<void> => {
     try {
       const st = await mcpStatus();
       mcpStatusText(st);
@@ -1029,12 +1036,8 @@ function wire(): void {
     closeMenus();
     const inputSel = $<HTMLInputElement>("mcp-input");
     if (!inputSel.value && state.file) inputSel.value = state.file;
-    show($<HTMLElement>("mcp-modal"), true);
-    void refreshMcp();
+    switchView("agent");
   });
-  $<HTMLButtonElement>("btn-close-mcp").addEventListener("click", () =>
-    show($<HTMLElement>("mcp-modal"), false),
-  );
   let mcpConfig = "";
   $<HTMLButtonElement>("btn-mcp-start").addEventListener("click", () => {
     void (async () => {
@@ -1067,7 +1070,7 @@ function wire(): void {
       } catch {
         /* ignore */
       }
-      void refreshMcp();
+      void refreshMcpHook();
       show($<HTMLPreElement>("mcp-config"), false);
       show($<HTMLButtonElement>("btn-mcp-copy"), false);
     })();

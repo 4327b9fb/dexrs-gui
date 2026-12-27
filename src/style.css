@@ -1666,3 +1666,76 @@ select:focus {
   #no-dexrs-banner { flex-wrap: wrap; }
   #no-dexrs-banner .nd-sp { display: none; }
 }
+
+
+/* ---------- 活动轨（工作区导航） ---------- */
+#shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#rail {
+  width: 52px;
+  flex-shrink: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+  gap: 4px;
+}
+
+.railbtn {
+  width: 42px;
+  height: 42px;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  font-size: 17px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 0;
+}
+
+.railbtn:hover { background: var(--panel2); color: var(--fg); border: none; }
+
+.railbtn.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.railbtn .tip {
+  position: absolute;
+  left: 50px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--panel3);
+  border: 1px solid var(--border2);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  display: none;
+  z-index: 30;
+  color: var(--fg);
+}
+
+.railbtn:hover .tip { display: block; }
+
+#agent-view { max-width: 760px; }
+
+@media (max-width: 720px) {
+  #rail {
+    width: 100%;
+    flex-direction: row;
+    padding: 6px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .railbtn .tip { display: none !important; }
+}
