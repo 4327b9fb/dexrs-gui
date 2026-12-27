@@ -1778,3 +1778,60 @@ select:focus {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .code-line.sym-hl .ln { color: var(--accent); }
+
+/* ---------- 命令面板 ---------- */
+#palette-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 90;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+}
+
+#palette {
+  width: 560px;
+  max-width: 92vw;
+  background: var(--panel);
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+#palette-input {
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: var(--panel);
+  padding: 13px 16px;
+  font-size: 14.5px;
+  border-bottom: 1px solid var(--border);
+}
+
+#palette-list { max-height: 330px; overflow-y: auto; }
+
+.pal-group {
+  padding: 6px 14px 2px;
+  font-size: 10.5px;
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pal-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pal-item .pal-ic { width: 20px; text-align: center; color: var(--muted); flex-shrink: 0; }
+.pal-item .pal-hint { margin-left: auto; font-size: 10.5px; color: var(--faint); font-family: var(--mono); flex-shrink: 0; }
+.pal-item.sel { background: var(--accent-dim); }
+.pal-item.sel .pal-ic { color: var(--accent); }
+.pal-empty { padding: 20px; text-align: center; color: var(--faint); font-size: 13px; }

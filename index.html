@@ -331,7 +331,13 @@
         </div>
       </div>
 
-      <div id="recent-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div id="palette-backdrop" class="hidden">
+      <div id="palette">
+        <input id="palette-input" placeholder="命令 / 类名 / 搜索…" autocomplete="off" spellcheck="false" />
+        <div id="palette-list"></div>
+      </div>
+    </div>
+    <div id="recent-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-head">
             <h2 data-i18n="recent.title"></h2>

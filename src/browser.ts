@@ -497,7 +497,7 @@ async function openSessionJava(descriptor: string): Promise<void> {
   codeEl.innerHTML = `<span class="tok-cmt">${t("kind.javaTimeout")}</span>`;
 }
 
-async function openSessionClass(descriptor: string): Promise<void> {
+export async function openSessionClass(descriptor: string): Promise<void> {
   const codeEl = el<HTMLElement>("browser-code");
   if (!isClassDescriptor(descriptor)) {
     codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: descriptor || "?" })}</span>`;
@@ -1262,6 +1262,25 @@ async function initScriptTab(): Promise<void> {
 }
 
 /** 主界面「交互分析」入口 */
+/** 命令面板：会话内符号模糊搜索（最多 8 条） */
+export async function paletteSymbolSearch(
+  q: string,
+): Promise<{ name: string; descriptor: string }[]> {
+  if (!sessionId) return [];
+  try {
+    const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q }, 10_000);
+    return (syms ?? [])
+      .map((sym) => {
+        const desc = descriptorFromUri(sym.location?.uri) ?? (isClassDescriptor(sym.name) ? sym.name : null);
+        return desc ? { name: sym.name ?? desc, descriptor: desc } : null;
+      })
+      .filter((x): x is { name: string; descriptor: string } => x !== null)
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 /** 首页状态栏：是否存在活跃 LSP 会话 */
 export function hasActiveSession(): boolean {
   return sessionId !== "";

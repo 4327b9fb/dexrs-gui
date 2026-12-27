@@ -4,7 +4,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText } from "./browser";
+import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText, paletteSymbolSearch, openSessionClass } from "./browser";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -705,6 +705,170 @@ async function doTestProxy(): Promise<void> {
   }
 }
 
+// ---------- 命令面板 ----------
+interface PalItem {
+  group: string;
+  ic: string;
+  label: string;
+  hint?: string;
+  run: () => void;
+}
+
+let palSel = 0;
+let palItems: PalItem[] = [];
+
+function staticPaletteCommands(): PalItem[] {
+  const mk = (group: string, ic: string, label: string, hint: string, run: () => void): PalItem => ({ group, ic, label, hint, run });
+  return [
+    mk("视图", "🏠", t("view.home"), "", () => switchView("home")),
+    mk("视图", "⚙️", t("view.wizard"), "", () => switchView("wizard")),
+    mk("视图", "📄", t("view.browser"), "", () => switchView("browser")),
+    mk("视图", "🤖", t("view.agent"), "MCP", () => switchView("agent")),
+    mk("操作", "▶", t("eval.title"), "eval", () => {
+      switchView("browser");
+      document.dispatchEvent(new CustomEvent("dexrs-gui:open-eval"));
+    }),
+    mk("操作", "🕘", t("home.recent"), "", () => show($<HTMLElement>("recent-modal"), true)),
+    mk("操作", "⬇", t("dl.title"), "dexrs", () => void doDownload()),
+    mk("操作", "⚙", t("settings"), "", () => void openSettings()),
+    mk("应用", "◐", t("theme.dark") + " / " + t("theme.light"), "", () => {
+      setThemePref(resolvedTheme() === "dark" ? "light" : "dark");
+    }),
+  ];
+}
+
+function palRender(q: string): void {
+  const list = $<HTMLElement>("palette-list");
+  const query = q.trim().toLowerCase();
+  palItems = [];
+  if (!query) {
+    // 空态：视图 + 常用操作
+    palItems = staticPaletteCommands();
+    list.innerHTML =
+      `<div class="pal-group">${t("palette.group.views")}</div>` +
+      palItems.slice(0, 4).map((c, i) => palItemHtml(c, i)).join("") +
+      `<div class="pal-group">${t("palette.group.actions")}</div>` +
+      palItems.slice(4).map((c, i) => palItemHtml(c, i + 4)).join("");
+    palSel = 0;
+    palUpdateSel();
+    return;
+  }
+  const words = query.split(/\s+/);
+  let html = "";
+  // 1) 命令匹配
+  const cmdHits = staticPaletteCommands().filter((c) =>
+    words.every((w) => c.label.toLowerCase().includes(w) || c.group.toLowerCase().includes(w)),
+  );
+  // 2) 符号搜索（会话内 + 查询像标识符）
+  if (hasActiveSession() && /^[\w.$/]+$/i.test(query)) {
+    void paletteSymbolSearch(query).then((syms) => {
+      if (syms.length === 0 || $<HTMLInputElement>("palette-input").value.trim().toLowerCase() !== query) return;
+      const symHtml =
+        `<div class="pal-group">${t("palette.group.classes")}</div>` +
+        syms
+          .map((sy, i) => {
+            const idx = cmdHits.length + i;
+            palItems[cmdHits.length + i] = {
+              group: t("palette.group.classes"),
+              ic: "🅒",
+              label: sy.descriptor,
+              hint: "↩",
+              run: () => void openSessionClass(sy.descriptor),
+            };
+            return palItemHtml(palItems[cmdHits.length + i], idx);
+          })
+          .join("");
+      const old = list.querySelector("[data-syms]");
+      if (old) old.remove();
+      list.insertAdjacentHTML("beforeend", `<div data-syms>${symHtml}</div>`);
+      if (palSel >= palItems.length) palSel = 0;
+      palUpdateSel();
+    });
+  }
+  if (cmdHits.length > 0) {
+    palItems = cmdHits;
+    html = `<div class="pal-group">${t("palette.group.commands")}</div>` + cmdHits.map((c, i) => palItemHtml(c, i)).join("");
+  } else {
+    palItems = [];
+    html = `<div class="pal-empty">${t("palette.noMatch", { q })}<br/><span style="font-size:11.5px">${t("palette.noMatchHint")}</span></div>`;
+  }
+  list.innerHTML = html;
+  palSel = palItems.length ? 0 : -1;
+  palUpdateSel();
+}
+
+function palItemHtml(c: PalItem, i: number): string {
+  return `<div class="pal-item" data-i="${i}"><span class="pal-ic">${c.ic}</span><span>${c.label}</span>${c.hint ? `<span class="pal-hint">${c.hint}</span>` : ""}</div>`;
+}
+
+function palUpdateSel(): void {
+  const items = [...document.querySelectorAll("#palette-list .pal-item")];
+  items.forEach((x) => x.classList.remove("sel"));
+  if (palSel >= 0 && items[palSel]) items[palSel].classList.add("sel");
+  items[palSel]?.scrollIntoView({ block: "nearest" });
+}
+
+function palExec(i: number): void {
+  const it = palItems[i];
+  if (!it) return;
+  paletteClose();
+  it.run();
+}
+
+function paletteOpen(): void {
+  show($<HTMLElement>("palette-backdrop"), true);
+  const inp = $<HTMLInputElement>("palette-input");
+  inp.value = "";
+  palRender("");
+  inp.focus();
+}
+
+function paletteClose(): void {
+  show($<HTMLElement>("palette-backdrop"), false);
+}
+
+function paletteIsOpen(): boolean {
+  return !$<HTMLElement>("palette-backdrop").classList.contains("hidden");
+}
+
+function wirePalette(): void {
+  $<HTMLInputElement>("palette-input").addEventListener("input", (e) =>
+    palRender((e.target as HTMLInputElement).value),
+  );
+  $<HTMLElement>("palette-backdrop").addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).id === "palette-backdrop") paletteClose();
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (paletteIsOpen()) paletteClose();
+      else paletteOpen();
+      return;
+    }
+    if (!paletteIsOpen()) return;
+    const items = [...document.querySelectorAll("#palette-list .pal-item")];
+    if (e.key === "Escape") {
+      paletteClose();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      palSel = Math.min(palSel + 1, items.length - 1);
+      palUpdateSel();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      palSel = Math.max(palSel - 1, 0);
+      palUpdateSel();
+    } else if (e.key === "Enter" && palSel >= 0) {
+      e.preventDefault();
+      palExec(palSel);
+    }
+  });
+  // 点击项执行
+  $<HTMLElement>("palette-list").addEventListener("click", (e) => {
+    const it = (e.target as HTMLElement).closest<HTMLElement>(".pal-item");
+    if (it) palExec(Number(it.dataset.i));
+  });
+}
+
 // ---------- home ----------
 function wireHome(): void {
   $<HTMLButtonElement>("btn-home-apk").addEventListener("click", () => {
@@ -734,6 +898,7 @@ function wireHome(): void {
   $<HTMLButtonElement>("btn-home-useexisting").addEventListener("click", () => {
     void openSettings();
   });
+  wirePalette();
   // init 时默认首页；后台预载上次浏览目录
   switchView("home");
 }
