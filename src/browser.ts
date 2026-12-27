@@ -1496,8 +1496,290 @@ async function openFile(rel: string): Promise<void> {
   curLines = tf.content.split("\n");
   if (tf.truncated) curLines.push(`… ${t("browser.truncated")}`);
   resetCodeView();
+  const rep = maybeUnpackReport(rel, tf.content);
+  if (rep) {
+    show(el<HTMLElement>("browser-code"), false);
+    renderUnpackReport(rep, tf.content);
+    return;
+  }
+  hideUnpackPanel();
+  show(el<HTMLElement>("browser-code"), true);
   renderCodeView();
   renderInfo(rel, tf);
+}
+
+// ---------- unpack-report.json 结构化视图 ----------
+
+interface UnpackDexRow {
+  index?: number | string;
+  kind?: string;
+  path?: string;
+  dumped_path?: string;
+  size?: number | string;
+  sha256?: string;
+  dex_version?: string;
+  class_count?: number | string;
+  method_count?: number | string;
+  string_count?: number | string;
+}
+
+interface UnpackPhase {
+  method?: string;
+  status?: string;
+  threw_class?: string;
+  threw_message?: string;
+  refusal?: string;
+  stack_trace?: string[];
+  fuel_used?: number | string;
+}
+
+interface UnpackReport {
+  package_name?: string | null;
+  application_class?: string;
+  app_component_factory?: string | null;
+  entry_methods?: string[];
+  status?: string;
+  threw_class?: string | null;
+  threw_message?: string | null;
+  refusal?: string | null;
+  phases?: UnpackPhase[];
+  fuel_used?: number | string;
+  recovered_dexes?: UnpackDexRow[];
+  captured_artifacts?: EvalArtifactItem[];
+  captured_events?: EvalEventItem[];
+  missing_env?: EvalMissingEnvItem[];
+}
+
+function maybeUnpackReport(rel: string, content: string): UnpackReport | null {
+  if (!rel.replace(/\\/g, "/").endsWith("unpack-report.json")) return null;
+  try {
+    const parsed = JSON.parse(content) as UnpackReport;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.recovered_dexes)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function hideUnpackPanel(): void {
+  show(el<HTMLElement>("unpack-panel"), false);
+}
+
+function unpackSummaryRow(k: string, v: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "info-row";
+  const kk = document.createElement("span");
+  kk.className = "info-k";
+  kk.textContent = k;
+  const vv = document.createElement("span");
+  vv.className = "info-v mono";
+  vv.textContent = v;
+  row.append(kk, vv);
+  return row;
+}
+
+function unpackTable(rows: string[], headers: string[], cells: string[][]): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "outline-box";
+  const sum = document.createElement("summary");
+  sum.textContent = `${rows[0]} · ${rows.length > 1 ? "" : "0"}`;
+  box.appendChild(sum);
+  if (cells.length === 0) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "—";
+    box.appendChild(p);
+    return box;
+  }
+  sum.textContent = `${rows[0]} · ${cells.length}`;
+  const table = document.createElement("table");
+  table.className = "unpack-table";
+  const thead = document.createElement("thead");
+  const trh = document.createElement("tr");
+  for (const h of headers) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    trh.appendChild(th);
+  }
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const row of cells) {
+    const tr = document.createElement("tr");
+    for (const c of row) {
+      const td = document.createElement("td");
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  box.appendChild(table);
+  return box;
+}
+
+function unpackList(title: string, lines: string[], open = false): HTMLElement {
+  const box = document.createElement("details");
+  box.className = "outline-box";
+  if (open) box.open = true;
+  const sum = document.createElement("summary");
+  sum.textContent = `${title} · ${lines.length}`;
+  box.appendChild(sum);
+  for (const line of lines) {
+    const p = document.createElement("p");
+    p.className = "hint mono";
+    p.textContent = line;
+    box.appendChild(p);
+  }
+  if (lines.length === 0) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "—";
+    box.appendChild(p);
+  }
+  return box;
+}
+
+function statusBadge(status?: string): HTMLElement {
+  const span = document.createElement("span");
+  span.className = `status-badge status-${status === "returned" ? "ok" : status === "threw" ? "fail" : "warn"}`;
+  span.textContent = status ?? "?";
+  return span;
+}
+
+function renderUnpackReport(rep: UnpackReport, raw: string): void {
+  const panel = el<HTMLElement>("unpack-panel");
+  panel.innerHTML = "";
+  show(panel, true);
+
+  // 顶部：标题 + 切换原始 JSON
+  const head = document.createElement("div");
+  head.className = "unpack-head";
+  const title = document.createElement("h3");
+  title.textContent = t("unpack.title");
+  head.appendChild(title);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ghost-btn small";
+  toggle.textContent = t("unpack.raw");
+  toggle.addEventListener("click", () => {
+    const codeShown = el<HTMLElement>("browser-code").classList.contains("hidden");
+    if (codeShown) {
+      show(el<HTMLElement>("browser-code"), false);
+      show(panel, true);
+      toggle.textContent = t("unpack.raw");
+    } else {
+      show(panel, false);
+      show(el<HTMLElement>("browser-code"), true);
+      renderCodeView();
+      toggle.textContent = t("unpack.parsed");
+    }
+  });
+  head.appendChild(toggle);
+  panel.appendChild(head);
+
+  // 摘要
+  const summary = document.createElement("div");
+  summary.className = "outline-box";
+  summary.appendChild(unpackSummaryRow(t("unpack.package"), rep.package_name ?? "—"));
+  summary.appendChild(unpackSummaryRow(t("unpack.application"), rep.application_class ?? "—"));
+  if (rep.app_component_factory) {
+    summary.appendChild(unpackSummaryRow(t("unpack.factory"), rep.app_component_factory));
+  }
+  const stRow = unpackSummaryRow(t("unpack.status"), "");
+  stRow.querySelector(".info-v")?.replaceWith(statusBadge(rep.status));
+  summary.appendChild(stRow);
+  summary.appendChild(unpackSummaryRow(t("unpack.fuel"), String(rep.fuel_used ?? "—")));
+  if (rep.threw_class) {
+    summary.appendChild(
+      unpackSummaryRow("threw", `${rep.threw_class}${rep.threw_message ? ` — ${rep.threw_message}` : ""}`),
+    );
+  }
+  if (rep.refusal) summary.appendChild(unpackSummaryRow("refusal", rep.refusal));
+  panel.appendChild(summary);
+
+  // 入口方法
+  panel.appendChild(unpackList(t("unpack.entries"), rep.entry_methods ?? [], true));
+
+  // 前置调用（phases）
+  const phaseLines = (rep.phases ?? []).map(
+    (ph) => `[${ph.status ?? "?"}] ${ph.method ?? ""} fuel=${ph.fuel_used ?? "?"}${ph.threw_class ? ` threw=${ph.threw_class}` : ""}${ph.refusal ? ` refusal=${ph.refusal}` : ""}`,
+  );
+  panel.appendChild(unpackList(t("unpack.phases"), phaseLines));
+
+  // 恢复的 DEX 表
+  const dexCells = (rep.recovered_dexes ?? []).map((d) => [
+    String(d.index ?? ""),
+    d.kind ?? "",
+    d.path ?? "",
+    String(d.size ?? ""),
+    String(d.class_count ?? ""),
+    String(d.method_count ?? ""),
+    String(d.string_count ?? ""),
+    d.dex_version ?? "",
+  ]);
+  panel.appendChild(
+    unpackTable(
+      [t("unpack.dexes")],
+      [t("unpack.index"), t("unpack.kind"), t("unpack.path"), t("unpack.size"), t("unpack.classes"), t("unpack.methods"), t("unpack.strings"), t("unpack.dexVersion")],
+      dexCells,
+    ),
+  );
+
+  // 产物（可保存）
+  const arts = rep.captured_artifacts ?? [];
+  if (arts.length) {
+    const box = document.createElement("details");
+    box.className = "outline-box";
+    const sum = document.createElement("summary");
+    sum.textContent = `${t("unpack.artifacts")} · ${arts.length}`;
+    box.appendChild(sum);
+    for (const a of arts) {
+      const row = document.createElement("div");
+      row.className = "eval-mock-row";
+      const label = document.createElement("span");
+      label.className = "mono hint";
+      label.textContent = `${a.kind ?? "?"} · ${a.path ?? "?"} · ${String(a.size ?? "?")}B`;
+      row.appendChild(label);
+      if (a.base64) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ghost-btn small";
+        btn.textContent = t("unpack.save");
+        btn.addEventListener("click", () => {
+          void (async () => {
+            try {
+              const target = await save({ title: t("unpack.save"), defaultPath: (a.path ?? "artifact.bin").split("/").pop() || "artifact.bin" });
+              if (!target) return;
+              const bin = atob(a.base64 ?? "");
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              await invoke("save_eval_artifact", { path: target, bytes: Array.from(bytes) });
+              btn.textContent = t("eval.saved");
+            } catch (err) {
+              panel.insertAdjacentHTML("beforeend", `<p class="hint">${t("eval.saveFail", { err: String(err) })}</p>`);
+            }
+          })();
+        });
+        row.appendChild(btn);
+      }
+      box.appendChild(row);
+    }
+    panel.appendChild(box);
+  }
+
+  // 事件 / 缺失环境
+  const evLines = (rep.captured_events ?? []).map(
+    (ev) => `[${ev.kind ?? "?"}] ${ev.target ?? ""} ${ev.detail ?? ""}${ev.body_size ? ` (${String(ev.body_size)}B)` : ""}`,
+  );
+  panel.appendChild(unpackList(t("unpack.events"), evLines));
+
+  const envLines = (rep.missing_env ?? []).map(
+    (m) => `[${m.kind ?? "?"}] ${m.class ?? ""} -> ${m.name ?? ""}${m.reason ? ` — ${m.reason}` : ""}${m.suggested_mock ? "  (+mock)" : ""}`,
+  );
+  panel.appendChild(unpackList(t("unpack.missingEnv"), envLines));
+
+  void raw;
 }
 
 function renderInfo(rel: string, tf: TextFile): void {

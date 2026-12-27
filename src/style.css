@@ -1311,3 +1311,63 @@ select:focus {
 #eval-script-box textarea {
   width: 100%;
 }
+
+#unpack-panel {
+  overflow: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.unpack-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.unpack-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.unpack-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.unpack-table th,
+.unpack-table td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unpack-table th {
+  background: var(--panel-2);
+  font-weight: 600;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.status-ok {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.status-fail {
+  background: color-mix(in srgb, #e5484d 24%, transparent);
+}
+
+.status-warn {
+  background: color-mix(in srgb, #f5a623 24%, transparent);
+}
