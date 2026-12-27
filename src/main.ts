@@ -4,7 +4,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { wireBrowser, openLastIfAny, openOutputDir } from "./browser";
+import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput } from "./browser";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   COMMANDS,
@@ -79,7 +79,6 @@ interface RecentTask {
 const RECENT_KEY = "dexrs-gui.recent";
 
 const state = {
-  step: 1,
   file: "",
   cmdId: "",
   values: {} as ParamValues,
@@ -181,7 +180,11 @@ function renderRecent(): void {
       state.outputDir = task.outputDir ?? "";
       state.extra = task.extra ?? "";
       renderFile();
-      goToStep(3);
+      renderCommands();
+      renderParamForm();
+      $<HTMLTextAreaElement>("extra-args").value = task.extra ?? "";
+      show($<HTMLElement>("analysis-batch"), true);
+      renderCmdline();
     });
     ul.appendChild(li);
   }
@@ -212,36 +215,13 @@ async function refreshBinStatus(custom?: string | null): Promise<Detection> {
   return d;
 }
 
-// ---------- steps ----------
-function goToStep(n: number): void {
-  state.step = n;
-  for (let i = 1; i <= 4; i++) {
-    show($(`step-${i}`), i === n);
-  }
-  for (const li of document.querySelectorAll<HTMLLIElement>("#stepper li")) {
-    const s = Number(li.dataset.step);
-    li.classList.toggle("active", s === n);
-    li.classList.toggle("done", s < n);
-  }
-  if (n === 3) renderParamForm();
-  if (n === 4) {
-    renderCmdline();
-    show($<HTMLElement>("run-result"), false);
-  }
-}
-
-function step1Valid(): boolean {
-  return state.file.trim() !== "";
-}
-function step2Valid(): boolean {
-  return state.cmdId !== "";
-}
-
+// ---------- 输入与路径 ----------
 function renderFile(): void {
   const file = state.file.trim();
   show($<HTMLElement>("dropzone-empty"), file === "");
   show($<HTMLElement>("dropzone-file"), file !== "");
-  $<HTMLButtonElement>("btn-to-step2").disabled = file === "";
+  $<HTMLButtonElement>("btn-analyze-session").disabled = file === "";
+  $<HTMLButtonElement>("btn-toggle-batch").disabled = file === "";
 }
 
 function renderCommands(): void {
@@ -262,9 +242,11 @@ function renderCommands(): void {
     card.addEventListener("click", () => {
       state.cmdId = c.id;
       state.values = {};
+      state.outputDir = "";
       for (const el of grid.querySelectorAll(".command-card")) el.classList.remove("selected");
       card.classList.add("selected");
-      $<HTMLButtonElement>("btn-to-step3").disabled = false;
+      renderParamForm();
+      renderCmdline();
     });
     grid.appendChild(card);
   }
@@ -660,8 +642,8 @@ function onLanguageChange(): void {
   } else {
     renderBinStatus();
   }
-  if (state.step === 3) renderParamForm();
-  if (state.step === 4) renderCmdline();
+  renderParamForm();
+  renderCmdline();
 }
 
 // ---------- wiring ----------
@@ -692,7 +674,7 @@ function wire(): void {
     onLanguageChange();
   });
 
-  // step 1
+  // 输入与两条路径
   const dz = $<HTMLElement>("dropzone");
   dz.addEventListener("click", (e) => {
     if ((e.target as HTMLElement).id === "btn-clear-file") return;
@@ -701,35 +683,37 @@ function wire(): void {
   $<HTMLButtonElement>("btn-clear-file").addEventListener("click", (e) => {
     e.stopPropagation();
     state.file = "";
+    state.cmdId = "";
     renderFile();
+    renderCommands();
   });
-  $<HTMLButtonElement>("btn-to-step2").addEventListener("click", () => {
-    if (step1Valid()) goToStep(2);
+  $<HTMLButtonElement>("btn-analyze-session").addEventListener("click", () => {
+    if (!state.file) return;
+    switchView("browser");
+    void openSessionInput(state.file);
   });
-
-  // step 2
-  $<HTMLButtonElement>("btn-back-1").addEventListener("click", () => goToStep(1));
-  $<HTMLButtonElement>("btn-to-step3").addEventListener("click", () => {
-    if (step2Valid()) goToStep(3);
+  $<HTMLButtonElement>("btn-toggle-batch").addEventListener("click", () => {
+    const batch = $<HTMLElement>("analysis-batch");
+    const on = batch.classList.contains("hidden");
+    show(batch, on);
+    $<HTMLButtonElement>("btn-toggle-batch").textContent = t(on ? "path.batch.hide" : "path.batch.show");
+    if (on) {
+      renderParamForm();
+      renderCmdline();
+    }
   });
-
-  // step 3
-  $<HTMLButtonElement>("btn-back-2").addEventListener("click", () => goToStep(2));
-  $<HTMLButtonElement>("btn-to-step4").addEventListener("click", () => goToStep(4));
-
-  // step 4
-  $<HTMLButtonElement>("btn-back-3").addEventListener("click", () => goToStep(3));
   $<HTMLButtonElement>("btn-restart").addEventListener("click", () => {
     state.file = "";
     state.cmdId = "";
     state.values = {};
     state.outputDir = "";
     $<HTMLTextAreaElement>("extra-args").value = "";
-    $<HTMLButtonElement>("btn-to-step3").disabled = true;
+    $<HTMLButtonElement>("btn-toggle-batch").textContent = t("path.batch.show");
+    show($<HTMLElement>("analysis-batch"), false);
     renderFile();
     renderCommands();
-    goToStep(1);
   });
+  $<HTMLTextAreaElement>("extra-args").addEventListener("input", () => renderCmdline());
   $<HTMLButtonElement>("btn-run").addEventListener("click", () => void startRun());
   $<HTMLButtonElement>("btn-cancel").addEventListener("click", () => {
     if (state.currentTaskId) void cancelDexrs(state.currentTaskId);

@@ -33,6 +33,16 @@
             <span id="browser-root" class="hint mono"></span>
             <input id="browser-filter" type="text" data-i18n-placeholder="browser.filter" autocomplete="off" />
           </div>
+          <div id="session-search" class="session-search hidden">
+            <select id="session-search-kind">
+              <option value="strings" data-i18n="search.strings"></option>
+              <option value="symbols" data-i18n="search.symbols"></option>
+              <option value="constants" data-i18n="search.constants"></option>
+              <option value="resources" data-i18n="search.resources"></option>
+            </select>
+            <input id="session-search-q" type="text" data-i18n-placeholder="search.ph" autocomplete="off" />
+            <button id="session-search-go" class="ghost-btn small" type="button" data-i18n="search.go"></button>
+          </div>
           <div id="browser-split">
             <aside id="browser-tree" aria-label="class tree"></aside>
             <div id="code-pane">
@@ -49,51 +59,41 @@
         </section>
 
         <section id="wizard" class="panel">
-          <ol id="stepper" class="stepper">
-            <li data-step="1" class="active"><i>1</i><span data-i18n="step.file"></span></li>
-            <li data-step="2"><i>2</i><span data-i18n="step.cmd"></span></li>
-            <li data-step="3"><i>3</i><span data-i18n="step.params"></span></li>
-            <li data-step="4"><i>4</i><span data-i18n="step.run"></span></li>
-          </ol>
+          <h2 data-i18n="analysis.title"></h2>
 
-          <!-- Step 1: file -->
-          <div id="step-1" class="step">
-            <h2 data-i18n="step1.title"></h2>
-            <div
-              id="dropzone"
-              class="dropzone"
-              role="button"
-              tabindex="0"
-              aria-label="APK / DEX"
-            >
-              <div id="dropzone-empty" class="dropzone-empty">
-                <div class="dropzone-icon">+</div>
-                <p data-i18n-html="step1.drop"></p>
-              </div>
-              <div id="dropzone-file" class="dropzone-file hidden">
-                <span id="file-name" class="file-name"></span>
-                <span id="file-size" class="file-size"></span>
-                <button id="btn-clear-file" class="ghost-btn small" type="button" data-i18n="step1.change"></button>
-              </div>
+          <div
+            id="dropzone"
+            class="dropzone"
+            role="button"
+            tabindex="0"
+            aria-label="APK / DEX"
+          >
+            <div id="dropzone-empty" class="dropzone-empty">
+              <div class="dropzone-icon">+</div>
+              <p data-i18n-html="step1.drop"></p>
             </div>
-            <div class="step-actions">
-              <button id="btn-to-step2" class="primary-btn" type="button" disabled data-i18n="step1.next"></button>
+            <div id="dropzone-file" class="dropzone-file hidden">
+              <span id="file-name" class="file-name"></span>
+              <span id="file-size" class="file-size"></span>
+              <button id="btn-clear-file" class="ghost-btn small" type="button" data-i18n="step1.change"></button>
             </div>
           </div>
 
-          <!-- Step 2: command -->
-          <div id="step-2" class="step hidden">
-            <h2 data-i18n="step2.title"></h2>
+          <div class="analysis-paths">
+            <div class="path-card">
+              <h3 data-i18n="path.session.title"></h3>
+              <p data-i18n="path.session.desc"></p>
+              <button id="btn-analyze-session" class="primary-btn" type="button" disabled data-i18n="path.session.go"></button>
+            </div>
+            <div class="path-card">
+              <h3 data-i18n="path.batch.title"></h3>
+              <p data-i18n="path.batch.desc"></p>
+              <button id="btn-toggle-batch" class="ghost-btn" type="button" disabled data-i18n="path.batch.show"></button>
+            </div>
+          </div>
+
+          <div id="analysis-batch" class="hidden">
             <div id="command-grid" class="command-grid"></div>
-            <div class="step-actions">
-              <button id="btn-back-1" class="ghost-btn" type="button" data-i18n="step.prev"></button>
-              <button id="btn-to-step3" class="primary-btn" type="button" disabled data-i18n="step.next.params"></button>
-            </div>
-          </div>
-
-          <!-- Step 3: params -->
-          <div id="step-3" class="step hidden">
-            <h2 data-i18n="step3.title"></h2>
             <div id="param-form" class="param-form"></div>
             <details class="advanced">
               <summary data-i18n="step3.advanced"></summary>
@@ -105,15 +105,6 @@
               ></textarea>
               <p class="hint" data-i18n="step3.advanced.hint"></p>
             </details>
-            <div class="step-actions">
-              <button id="btn-back-2" class="ghost-btn" type="button" data-i18n="step.prev"></button>
-              <button id="btn-to-step4" class="primary-btn" type="button" data-i18n="step.next.run"></button>
-            </div>
-          </div>
-
-          <!-- Step 4: run -->
-          <div id="step-4" class="step hidden">
-            <h2 data-i18n="step4.title"></h2>
             <div class="cmdline-row">
               <code id="cmdline" class="mono cmdline"></code>
               <button id="btn-copy-cmd" class="ghost-btn small" type="button" data-i18n="run.copy"></button>
@@ -126,7 +117,6 @@
             <pre id="run-log" class="mono run-log" aria-live="polite"></pre>
             <div id="run-result" class="run-result hidden"></div>
             <div class="step-actions">
-              <button id="btn-back-3" class="ghost-btn" type="button" data-i18n="step4.backParams"></button>
               <button id="btn-restart" class="ghost-btn" type="button" data-i18n="step4.newTask"></button>
             </div>
           </div>

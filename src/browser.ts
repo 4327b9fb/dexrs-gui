@@ -70,6 +70,12 @@ function el<T extends HTMLElement>(id: string): T {
   if (!e) throw new Error(`missing #${id}`);
   return e as T;
 }
+function show(target: HTMLElement, on = true): void {
+  target.classList.toggle("hidden", !on);
+}
+function $<T extends HTMLElement>(id: string): T {
+  return el<T>(id);
+}
 function fmtSize(bytes: number): string {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -214,9 +220,7 @@ function renderSessionTree(filter: string): void {
           const label = sym.name?.startsWith("L") ? sym.name.slice(1).replace(/;$/, "").split("/").pop()! : sym.name;
           btn.textContent = `🅒 ${label}`;
           btn.title = sym.name;
-          btn.dataset.descriptor = sym.name?.startsWith("L")
-            ? sym.name
-            : `L${q.replace(/\./g, "/")}/${label};`;
+          btn.dataset.descriptor = descriptorOf(sym.name, q);
           btn.addEventListener("click", () => {
             void openSessionClass((btn as HTMLElement).dataset.descriptor ?? sym.name);
           });
@@ -230,6 +234,19 @@ function renderSessionTree(filter: string): void {
       treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
     }
   })();
+}
+
+function descriptorOf(symName: string, pkgPrefix: string): string {
+  if (symName?.startsWith("L")) return symName;
+  const q = pkgPrefix.replace(/\.$/, "");
+  const label = symName.split("/").pop() ?? symName;
+  return `L${q.replace(/\./g, "/")}/${label};`;
+}
+
+/** 方法描述符 → 所属类描述符 */
+function classOfDescriptor(desc: string): string {
+  const cls = desc.split("->")[0] ?? desc;
+  return cls.replace(/@.*$/, "");
 }
 
 async function openSessionClass(descriptor: string): Promise<void> {
@@ -303,6 +320,11 @@ async function renderXrefs(): Promise<void> {
   }
 }
 
+/** 主界面「交互分析」入口 */
+export async function openSessionInput(input: string): Promise<void> {
+  await openSession(input);
+}
+
 async function openSession(input: string): Promise<void> {
   const treeEl = el<HTMLElement>("browser-tree");
   if (sessionId) {
@@ -318,6 +340,7 @@ async function openSession(input: string): Promise<void> {
     xrefDir = "to";
     curDescriptor = "";
     mode = "session";
+    show(el<HTMLElement>("session-search"), true);
     resetCodeView();
     showEmptyCode();
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
@@ -561,6 +584,138 @@ function renderInfo(rel: string, tf: TextFile): void {
       .join("") + (tf.truncated ? `<p class="hint warn-hint">${t("browser.truncated")}</p>` : "");
 }
 
+// ---------- 会话搜索：字符串 / 符号 / 常量 / 资源 ----------
+
+interface SearchRow {
+  label: string;
+  sub?: string;
+  onClick?: () => void;
+}
+
+async function showStringSites(item: { value?: string; sites?: { methodDescriptor?: string; at?: string }[] }): Promise<void> {
+  const infoEl = el<HTMLElement>("browser-info");
+  const sites = item.sites ?? [];
+  infoEl.innerHTML =
+    `<div class="info-row"><span class="info-k">${t("search.strings")}</span><span class="info-v mono">${item.value ?? ""}</span></div>` +
+    (sites.length
+      ? sites
+          .map(
+            (s) =>
+              `<button type="button" class="xref-row mono" data-desc="${classOfDescriptor(s.methodDescriptor ?? "")}">` +
+              `${s.methodDescriptor ?? ""}${s.at ? ` <span class="xref-at">@${s.at}</span>` : ""}</button>`,
+          )
+          .join("")
+      : "");
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-row")) {
+    b.addEventListener("click", () => {
+      const d = b.dataset.desc ?? "";
+      if (d.startsWith("L")) void openSessionClass(d);
+    });
+  }
+}
+
+async function runSessionSearch(kind: string, q: string): Promise<void> {
+  const treeEl = el<HTMLElement>("browser-tree");
+  if (!sessionId) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("search.needSession")}</div>`;
+    return;
+  }
+  treeEl.innerHTML = "";
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "tree-file";
+  back.textContent = t("search.back");
+  back.addEventListener("click", () => renderSessionTree(""));
+  treeEl.appendChild(back);
+
+  const rows: SearchRow[] = [];
+  try {
+    if (kind === "strings") {
+      const res = await lspRequest<{
+        dex_strings?: { items?: { value?: string; sites?: { methodDescriptor?: string; at?: string }[] }[] };
+        decrypted_strings?: { value?: string; methodDescriptor?: string }[];
+      }>(
+        "dexrs/searchStrings",
+        { query: q, matchMode: "contains", limit: 80 },
+        60_000,
+      );
+      for (const it of res.dex_strings?.items ?? []) {
+        rows.push({
+          label: it.value ?? "",
+          sub: t("search.sites", { n: String((it.sites ?? []).length) }),
+          onClick: () => void showStringSites(it),
+        });
+      }
+      for (const d of res.decrypted_strings ?? []) {
+        rows.push({ label: `🔓 ${d.value ?? ""}`, sub: d.methodDescriptor ?? "" });
+      }
+    } else if (kind === "symbols") {
+      const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q });
+      for (const sym of syms ?? []) {
+        rows.push({
+          label: sym.name ?? "",
+          onClick: () => void openSessionClass(descriptorOf(sym.name ?? "", sessionPrefix)),
+        });
+      }
+    } else if (kind === "constants") {
+      const isInt = /^-?\d+$/.test(q);
+      const params: Record<string, unknown> = isInt ? { value: Number(q) } : { hex: q };
+      const res = await lspRequest<{ items?: Record<string, unknown>[] }>(
+        "dexrs/searchConstants",
+        { ...params, limit: 80 },
+        60_000,
+      );
+      for (const m of res.items ?? []) {
+        rows.push({
+          label: `${String(m.kind ?? "")} ${String(m.targetDescriptor ?? m.member_desc ?? "")}`,
+          sub: typeof m.at === "string" ? `@${m.at}` : undefined,
+        });
+      }
+    } else if (kind === "resources") {
+      const res = await lspRequest<{ items?: { path?: string; name?: string }[] }>(
+        "dexrs/searchResources",
+        { query: q, limit: 80 },
+        60_000,
+      );
+      for (const m of res.items ?? []) {
+        rows.push({ label: m.path ?? m.name ?? "" });
+      }
+    }
+  } catch (err) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
+    return;
+  }
+
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "browser-empty hint";
+    empty.textContent = t("search.noResult");
+    treeEl.appendChild(empty);
+    return;
+  }
+  for (const r of rows) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tree-file search-result";
+    btn.textContent = r.label + (r.sub ? `  ·  ${r.sub}` : "");
+    btn.title = r.label;
+    if (r.onClick) btn.addEventListener("click", r.onClick);
+    treeEl.appendChild(btn);
+  }
+}
+
+function wireSessionSearch(): void {
+  const go = () => {
+    const kind = $<HTMLSelectElement>("session-search-kind").value;
+    const q = $<HTMLInputElement>("session-search-q").value.trim();
+    if (q) void runSessionSearch(kind, q);
+  };
+  el<HTMLButtonElement>("session-search-go").addEventListener("click", go);
+  el<HTMLInputElement>("session-search-q").addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") go();
+  });
+}
+
 function treeEl(): HTMLElement {
   return el<HTMLElement>("browser-tree");
 }
@@ -580,6 +735,7 @@ async function pickAndLoad(): Promise<void> {
 
 export async function loadRoot(dir: string): Promise<void> {
   mode = "dir";
+  show(el<HTMLElement>("session-search"), false);
   root = dir.replace(/[\\/]+$/, "");
   try {
     entries = await invoke<TreeEntry[]>("list_source_tree", { root });
@@ -639,6 +795,7 @@ export function wireBrowser(): void {
   });
   el<HTMLButtonElement>("code-search-next").addEventListener("click", () => searchStep(1));
   el<HTMLButtonElement>("code-search-prev").addEventListener("click", () => searchStep(-1));
+  wireSessionSearch();
   renderTree("");
   showEmptyCode();
 }
