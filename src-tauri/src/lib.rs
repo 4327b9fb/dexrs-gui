@@ -4,6 +4,7 @@ mod session;
 mod settings;
 mod tasks;
 
+use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool, Mutex};
 
 use session::Sessions;

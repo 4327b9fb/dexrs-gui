@@ -344,9 +344,10 @@ pub async fn session_notify(
     method: String,
     params: Value,
 ) -> Result<(), String> {
+    let map = sessions.map.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let handle = {
-            let map = sessions.map.lock().unwrap();
+            let map = map.lock().unwrap();
             map.get(&session_id).cloned().ok_or_else(|| format!("会话不存在：{session_id}"))?
         };
         handle.client.notify(&method, params)
