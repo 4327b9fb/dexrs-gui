@@ -12,6 +12,7 @@
 - dexrs 二进制管理：手动路径 / PATH 检测 / 应用内下载（SHA256 校验、代理加速、异步进度对话框）；**更新检查**（工具菜单，比对其 GitHub latest，有新版直接进下载流）
 - 多语言 zh-CN / en-US、主题 auto / light / dark、菜单栏（文件 / 视图 / 工具）
 - 工具菜单：设置 / 检查更新 / 下载 dexrs / 关闭后台会话 / 打开数据目录
+- **MCP 服务面板**：工具菜单一键把当前 APK 以 `dexrs mcp --http 127.0.0.1:<port>` 暴露给外部 AI Agent（可选 Bearer 令牌），生成/复制客户端配置片段，启动失败透传 stderr；工具面覆盖 decompile_class / eval_session_* / find_calls 等全逆向能力
 
 ## ✅ 代码浏览器（三栏 + 会话）
 

@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -15,13 +15,13 @@ use crate::binary::{resolve_binary, CREATE_NO_WINDOW};
 use std::os::windows::process::CommandExt;
 
 pub struct McpState {
-    inner: Mutex<Option<McpProc>>,
+    inner: Arc<Mutex<Option<McpProc>>>,
 }
 
 impl Default for McpState {
     fn default() -> Self {
         Self {
-            inner: Mutex::new(None),
+            inner: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -124,6 +124,7 @@ pub async fn mcp_start(
     port: u16,
     token: Option<String>,
 ) -> Result<McpStartInfo, String> {
+    let inner = state.inner.clone();
     let bin = {
         let detection = resolve_binary(&app, None)?;
         let detection = detection
@@ -143,7 +144,10 @@ pub async fn mcp_start(
     let input_clone = input.clone();
     let token_clone = token.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut inner = state.inner.lock().unwrap();
+        let mut inner = match inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         if let Some(proc) = inner.as_mut() {
             if proc.alive() {
                 let bin_path = bin_clone.clone();
@@ -214,8 +218,12 @@ pub async fn mcp_start(
 /// 停止 MCP 服务。
 #[tauri::command]
 pub async fn mcp_stop(state: State<'_, McpState>) -> Result<(), String> {
+    let inner = state.inner.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut inner = state.inner.lock().unwrap();
+        let mut inner = match inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         if let Some(mut proc) = inner.take() {
             let _ = proc.child.kill();
             let _ = proc.child.wait();
@@ -229,27 +237,30 @@ pub async fn mcp_stop(state: State<'_, McpState>) -> Result<(), String> {
 /// 查询 MCP 服务状态。
 #[tauri::command]
 pub async fn mcp_status(state: State<'_, McpState>) -> Result<McpStatus, String> {
+    let inner = state.inner.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut inner = state.inner.lock().unwrap();
+        let mut inner = match inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let not_running = McpStatus {
+            running: false,
+            port: 0,
+            input: String::new(),
+            token: None,
+        };
         match inner.as_mut() {
-            Some(proc) if proc.alive() => Ok(proc.status()),
             Some(proc) => {
-                let _ = proc.child.kill();
-                let _ = proc.child.wait();
-                *inner = None;
-                Ok(McpStatus {
-                    running: false,
-                    port: 0,
-                    input: String::new(),
-                    token: None,
-                })
+                if proc.alive() {
+                    Ok(proc.status())
+                } else {
+                    let _ = proc.child.kill();
+                    let _ = proc.child.wait();
+                    *inner = None;
+                    Ok(not_running)
+                }
             }
-            None => Ok(McpStatus {
-                running: false,
-                port: 0,
-                input: String::new(),
-                token: None,
-            }),
+            None => Ok(not_running),
         }
     })
     .await
