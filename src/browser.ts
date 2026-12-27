@@ -184,7 +184,9 @@ function renderSessionTree(filter: string): void {
     back.addEventListener("click", () => {
       const parts = sessionPrefix.replace(/\.$/, "").split(".");
       parts.pop();
-      renderSessionTree(el<HTMLInputElement>("browser-filter").value);
+      sessionPrefix = parts.length ? `${parts.join(".")}.` : "";
+      el<HTMLInputElement>("browser-filter").value = "";
+      renderSessionTree("");
     });
     treeEl.appendChild(back);
   }
@@ -212,22 +214,30 @@ function renderSessionTree(filter: string): void {
         });
         treeEl.appendChild(btn);
       }
-      // 当前包下的类（workspace/symbol，查询包名）
+      // 当前包下的类（workspace/symbol；查询用斜杠路径形式匹配描述符子串）
       const q = sessionPrefix.replace(/\.$/, "");
       if (q) {
-        const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q });
+        const syms = await lspRequest<SymItem[]>("workspace/symbol", {
+          query: q.replace(/\./g, "/"),
+        });
+        let classCount = 0;
         for (const sym of syms ?? []) {
+          const desc = descriptorFromUri(sym.location?.uri) ?? (isClassDescriptor(sym.name) ? sym.name : null);
+          if (!desc) continue;
+          classCount++;
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "tree-file tree-class";
-          const label = sym.name?.startsWith("L") ? sym.name.slice(1).replace(/;$/, "").split("/").pop()! : sym.name;
-          btn.textContent = `🅒 ${label}`;
-          btn.title = sym.name;
-          btn.dataset.descriptor = descriptorOf(sym.name, q);
+          btn.textContent = `🅒 ${desc.slice(1, -1).split("/").pop() ?? desc}`;
+          btn.title = desc;
+          btn.dataset.descriptor = desc;
           btn.addEventListener("click", () => {
-            void openSessionClass((btn as HTMLElement).dataset.descriptor ?? sym.name);
+            void openSessionClass((btn as HTMLElement).dataset.descriptor ?? "");
           });
           treeEl.appendChild(btn);
+        }
+        if (classCount === 0 && treeEl.querySelectorAll(".tree-pkg").length === 0) {
+          treeEl.innerHTML = `<div class="browser-empty hint">${t("search.noResult")}</div>`;
         }
       }
       if (treeEl.querySelectorAll(".tree-file").length === 0) {
@@ -239,11 +249,29 @@ function renderSessionTree(filter: string): void {
   })();
 }
 
-function descriptorOf(symName: string, pkgPrefix: string): string {
-  if (symName?.startsWith("L")) return symName;
-  const q = pkgPrefix.replace(/\.$/, "");
-  const label = symName.split("/").pop() ?? symName;
-  return `L${q.replace(/\./g, "/")}/${label};`;
+/** 形如 Lcom/foo/Bar; 的类描述符校验 */
+function isClassDescriptor(v: string | undefined | null): boolean {
+  return !!v && /^L[A-Za-z0-9_$/\-]+;$/.test(v);
+}
+
+/** 从符号 location.uri（缓存源码路径）确定性推导类描述符；无法推导返回 null */
+function descriptorFromUri(uri: string | undefined | null): string | null {
+  if (!uri || !sessionCacheDir || !sessionProjectId) return null;
+  let p = uri;
+  if (p.startsWith("file://")) {
+    try {
+      p = decodeURIComponent(p.slice("file://".length));
+    } catch {
+      p = p.slice("file://".length);
+    }
+  }
+  p = p.replace(/\\/g, "/").replace(/^\/+/, "");
+  const prefix = `${sessionCacheDir.replace(/[\\/]+$/, "").replace(/\\/g, "/")}/v1/projects/${sessionProjectId}/src/`.replace(/^\/+/, "");
+  if (!p.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  const rel = p.slice(prefix.length);
+  if (!/\.(java|kt)$/i.test(rel)) return null;
+  const cls = rel.replace(/\.(java|kt)$/i, "").replace(/\\/g, "/");
+  return isClassDescriptor(`L${cls};`) ? `L${cls};` : null;
 }
 
 /** 方法描述符 → 所属类描述符 */
@@ -298,8 +326,12 @@ async function openSessionJava(descriptor: string): Promise<void> {
 }
 
 async function openSessionClass(descriptor: string): Promise<void> {
-  curDescriptor = descriptor;
   const codeEl = el<HTMLElement>("browser-code");
+  if (!isClassDescriptor(descriptor)) {
+    codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: descriptor || "?" })}</span>`;
+    return;
+  }
+  curDescriptor = descriptor;
   if (codeKind === "java") {
     void openSessionJava(descriptor);
     return;
@@ -713,10 +745,9 @@ async function runSessionSearch(kind: string, q: string): Promise<void> {
     } else if (kind === "symbols") {
       const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q });
       for (const sym of syms ?? []) {
-        rows.push({
-          label: sym.name ?? "",
-          onClick: () => void openSessionClass(descriptorOf(sym.name ?? "", sessionPrefix)),
-        });
+        const desc = descriptorFromUri(sym.location?.uri) ?? (isClassDescriptor(sym.name) ? sym.name : null);
+        if (!desc) continue;
+        rows.push({ label: sym.name ?? desc, onClick: () => void openSessionClass(desc) });
       }
     } else if (kind === "constants") {
       const isInt = /^-?\d+$/.test(q);
