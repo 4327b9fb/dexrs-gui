@@ -47,6 +47,7 @@
           <div class="menu-drop hidden" data-drop="tools">
             <button type="button" class="menu-item" id="menu-check-update" data-i18n="menu.checkUpdate"></button>
             <button type="button" class="menu-item" id="menu-download" data-i18n="dl.title"></button>
+            <button type="button" class="menu-item" id="menu-mcp" data-i18n="menu.mcp"></button>
             <button type="button" class="menu-item" id="menu-close-sessions" data-i18n="menu.closeSessions"></button>
             <button type="button" class="menu-item" id="menu-open-data" data-i18n="menu.openData"></button>
             <button type="button" class="menu-item" id="menu-settings" data-i18n="settings"></button>
@@ -181,7 +182,34 @@
       </main>
 
       <!-- Download progress dialog -->
-      <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div id="mcp-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 data-i18n="mcp.title"></h2>
+          <button id="btn-close-mcp" class="ghost-btn small" type="button">✕</button>
+        </div>
+        <p class="hint" data-i18n="mcp.desc"></p>
+        <label class="field-label" for="mcp-input" data-i18n="mcp.input"></label>
+        <input id="mcp-input" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/app.apk" />
+        <div class="mcp-row">
+          <label class="field-label" for="mcp-port" data-i18n="mcp.port"></label>
+          <input id="mcp-port" type="number" min="1024" max="65535" value="8631" />
+          <label class="field-label" for="mcp-token" data-i18n="mcp.token"></label>
+          <input id="mcp-token" type="text" autocomplete="off" spellcheck="false" placeholder="Bearer token" />
+        </div>
+        <div class="eval-row">
+          <button id="btn-mcp-start" class="primary-btn" type="button" data-i18n="mcp.start"></button>
+          <button id="btn-mcp-stop" class="ghost-btn" type="button" data-i18n="mcp.stop"></button>
+        </div>
+        <p id="mcp-status" class="hint"></p>
+        <pre id="mcp-config" class="mono eval-result hidden"></pre>
+        <div class="eval-row">
+          <button id="btn-mcp-copy" class="ghost-btn small hidden" type="button" data-i18n="mcp.copy"></button>
+        </div>
+        <p class="hint" data-i18n="mcp.tools"></p>
+      </div>
+    </div>
+    <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-head">
             <h2 data-i18n="dl.title"></h2>

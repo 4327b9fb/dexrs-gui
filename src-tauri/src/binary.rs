@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 use sha2::{Digest, Sha256};
 use std::{
     fs,

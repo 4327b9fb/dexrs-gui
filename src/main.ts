@@ -18,6 +18,9 @@ import {
 import {
   detectDexrs,
   checkDexrsUpdate,
+  mcpStart,
+  mcpStatus,
+  mcpStop,
   runDexrs,
   cancelDexrs,
   downloadDexrs,
@@ -865,6 +868,85 @@ function wire(): void {
         /* 打开失败静默 */
       }
     })();
+  });
+
+  // MCP 服务面板
+  const mcpStatusText = (st: { running: boolean; port: number; input: string }): void => {
+    const el2 = $<HTMLElement>("mcp-status");
+    el2.textContent = st.running
+      ? t("mcp.running", { port: String(st.port), input: st.input })
+      : t("mcp.stopped");
+  };
+  const refreshMcp = async (): Promise<void> => {
+    try {
+      const st = await mcpStatus();
+      mcpStatusText(st);
+      const startBtn = $<HTMLButtonElement>("btn-mcp-start");
+      const stopBtn = $<HTMLButtonElement>("btn-mcp-stop");
+      startBtn.disabled = st.running;
+      stopBtn.disabled = !st.running;
+    } catch {
+      /* ignore */
+    }
+  };
+  $<HTMLButtonElement>("menu-mcp").addEventListener("click", () => {
+    closeMenus();
+    const inputSel = $<HTMLInputElement>("mcp-input");
+    if (!inputSel.value && state.file) inputSel.value = state.file;
+    show($<HTMLElement>("mcp-modal"), true);
+    void refreshMcp();
+  });
+  $<HTMLButtonElement>("btn-close-mcp").addEventListener("click", () =>
+    show($<HTMLElement>("mcp-modal"), false),
+  );
+  let mcpConfig = "";
+  $<HTMLButtonElement>("btn-mcp-start").addEventListener("click", () => {
+    void (async () => {
+      const statusEl = $<HTMLElement>("mcp-status");
+      statusEl.textContent = t("run.running");
+      try {
+        const info = await mcpStart(
+          $<HTMLInputElement>("mcp-input").value.trim(),
+          Number($<HTMLInputElement>("mcp-port").value) || 8631,
+          $<HTMLInputElement>("mcp-token").value.trim() || null,
+        );
+        mcpStatusText(info.status);
+        statusEl.textContent = `${t("mcp.started")} · ${t("mcp.running", { port: String(info.port), input: info.status.input })}`;
+        mcpConfig = info.config_http;
+        const cfg = $<HTMLPreElement>("mcp-config");
+        cfg.textContent = mcpConfig;
+        show(cfg, true);
+        show($<HTMLButtonElement>("btn-mcp-copy"), true);
+        $<HTMLButtonElement>("btn-mcp-start").disabled = true;
+        $<HTMLButtonElement>("btn-mcp-stop").disabled = false;
+      } catch (err) {
+        statusEl.textContent = t("mcp.startFail", { err: String(err).slice(0, 80) });
+      }
+    })();
+  });
+  $<HTMLButtonElement>("btn-mcp-stop").addEventListener("click", () => {
+    void (async () => {
+      try {
+        await mcpStop();
+      } catch {
+        /* ignore */
+      }
+      void refreshMcp();
+      show($<HTMLPreElement>("mcp-config"), false);
+      show($<HTMLButtonElement>("btn-mcp-copy"), false);
+    })();
+  });
+  $<HTMLButtonElement>("btn-mcp-copy").addEventListener("click", () => {
+    void navigator.clipboard
+      .writeText(mcpConfig)
+      .then(() => {
+        const btn = $<HTMLButtonElement>("btn-mcp-copy");
+        btn.textContent = t("mcp.copied");
+        setTimeout(() => {
+          btn.textContent = t("mcp.copy");
+        }, 1500);
+      })
+      .catch(() => undefined);
   });
 
   // drag & drop（仅在 Tauri 环境可用）

@@ -98,3 +98,29 @@ export function onDexrsOutput(cb: (e: OutputEvent) => void): Promise<UnlistenFn>
 export function onDexrsDownload(cb: (e: DownloadEvent) => void): Promise<UnlistenFn> {
   return listen<DownloadEvent>("dexrs-download", (ev) => cb(ev.payload));
 }
+
+export interface McpStatus {
+  running: boolean;
+  port: number;
+  input: string;
+  token: string | null;
+}
+
+export interface McpStartInfo {
+  port: number;
+  config_http: string;
+  config_stdio: string;
+  status: McpStatus;
+}
+
+export function mcpStart(input: string, port: number, token?: string | null): Promise<McpStartInfo> {
+  return invoke("mcp_start", { input, port, token: token || null });
+}
+
+export function mcpStop(): Promise<void> {
+  return invoke("mcp_stop");
+}
+
+export function mcpStatus(): Promise<McpStatus> {
+  return invoke("mcp_status");
+}

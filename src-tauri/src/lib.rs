@@ -2,6 +2,7 @@ mod artifacts;
 mod binary;
 mod browser;
 mod session;
+mod mcp;
 mod settings;
 mod tasks;
 
@@ -31,6 +32,7 @@ pub fn run() {
         .manage(RunningTasks::default())
         .manage(Sessions::default())
         .manage(DownloadCancel::default())
+        .manage(mcp::McpState::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_settings,
@@ -50,6 +52,9 @@ pub fn run() {
             binary::check_dexrs_update,
             binary::app_data_dir,
             session::session_close_all,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_status,
             artifacts::save_eval_script,
             artifacts::script_supported,
         ])
