@@ -56,6 +56,17 @@ export function runDexrs(
   return invoke("run_dexrs", { taskId, args, cwd: cwd ?? null });
 }
 
+export interface UpdateInfo {
+  current: string | null;
+  latest_tag: string;
+  update_available: boolean;
+  notes: string | null;
+}
+
+export function checkDexrsUpdate(custom?: string | null): Promise<UpdateInfo> {
+  return invoke("check_dexrs_update", { custom: custom ?? null });
+}
+
 export function cancelDexrs(taskId: string): Promise<void> {
   return invoke("cancel_dexrs", { taskId });
 }

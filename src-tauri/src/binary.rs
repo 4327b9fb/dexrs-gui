@@ -291,6 +291,98 @@ pub async fn test_gh_proxy(proxy: String) -> Result<String, String> {
     .map_err(|e| format!("任务执行失败：{e}"))?
 }
 
+/// 从版本字符串 / release tag 中提取 (major, minor, patch)。
+fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
+    let mut best: Option<(u64, u64, u64)> = None;
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            let part = &s[start..i];
+            let nums: Vec<u64> = part
+                .split('.')
+                .filter_map(|x| x.parse::<u64>().ok())
+                .collect();
+            if nums.len() >= 3 && nums.iter().take(3).all(|n| *n > 0 || true) {
+                let cand = (nums[0], nums[1], nums[2]);
+                if best.map(|b| cand > b).unwrap_or(true) {
+                    best = Some(cand);
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    best
+}
+
+#[derive(serde::Serialize)]
+pub struct UpdateInfo {
+    pub current: Option<String>,
+    pub latest_tag: String,
+    pub update_available: bool,
+    pub notes: Option<String>,
+}
+
+/// 比对本地 dexrs 版本与 GitHub latest release；有更新时返回 true。
+#[tauri::command]
+pub async fn check_dexrs_update(
+    app: AppHandle,
+    custom: Option<String>,
+) -> Result<UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let det = resolve_binary(&app, custom.as_deref())?.unwrap_or_else(not_found);
+        let proxy = crate::settings::gh_proxy(&app);
+        let resp = http_get(&apply_gh_proxy(RELEASE_API, proxy.as_deref()))?;
+        let json: serde_json::Value = resp.into_json().map_err(|e| format!("解析 Release 失败：{e}"))?;
+        let tag = json["tag_name"]
+            .as_str()
+            .ok_or("响应缺少 tag_name")?
+            .to_string();
+        let notes = json["body"]
+            .as_str()
+            .map(|s| {
+                let t = s.trim();
+                if t.chars().count() > 400 {
+                    t.chars().take(400).collect::<String>() + "…"
+                } else {
+                    t.to_string()
+                }
+            })
+            .filter(|s| !s.is_empty());
+        let latest = parse_semver(&tag);
+        let current = det.version.as_deref().and_then(parse_semver);
+        let update_available = match (current, latest) {
+            (Some(c), Some(l)) => l > c,
+            _ => false,
+        };
+        Ok(UpdateInfo {
+            current: det.version,
+            latest_tag: tag,
+            update_available,
+            notes,
+        })
+    })
+    .await
+    .map_err(|e| format!("检查线程异常退出：{e}"))?
+}
+
+/// 应用数据目录路径（供前端「打开数据目录」使用）。
+#[tauri::command]
+pub fn app_data_dir(app: AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("获取应用数据目录失败：{e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    Ok(dir.display().to_string())
+}
+
 /// 置位取消标记；下载线程在读循环与阶段间隙轮询并中止。
 #[tauri::command]
 pub fn cancel_download(cancel: State<DownloadCancel>) {

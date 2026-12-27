@@ -126,6 +126,11 @@ body {
   font-size: 13px;
 }
 
+.bin-status.warn {
+  color: #b26a12;
+  border-color: #b26a12;
+}
+
 .bin-status {
   cursor: pointer;
   font-size: 12px;

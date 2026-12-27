@@ -5,6 +5,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad } from "./browser";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   COMMANDS,
@@ -16,6 +17,7 @@ import {
 } from "./commands";
 import {
   detectDexrs,
+  checkDexrsUpdate,
   runDexrs,
   cancelDexrs,
   downloadDexrs,
@@ -805,6 +807,64 @@ function wire(): void {
   $<HTMLButtonElement>("menu-download").addEventListener("click", () => {
     closeMenus();
     void doDownload();
+  });
+
+  // 检查 dexrs 更新：有新版直接进入下载流程
+  $<HTMLButtonElement>("menu-check-update").addEventListener("click", () => {
+    closeMenus();
+    void (async () => {
+      const el = $<HTMLElement>("bin-status");
+      el.className = "bin-status";
+      el.textContent = t("bin.updateCheck");
+      try {
+        const info = await checkDexrsUpdate(settings.dexrs_path);
+        if (info.update_available) {
+          el.className = "bin-status warn";
+          el.textContent = t("bin.updateStart", { v: info.latest_tag });
+          void doDownload();
+        } else {
+          el.textContent = t("bin.upToDate", { v: info.current ?? "?" });
+          setTimeout(() => void refreshBinStatus(), 3000);
+        }
+      } catch (err) {
+        el.className = "bin-status error";
+        el.textContent = t("bin.updateFail", { err: String(err).slice(0, 60) });
+        setTimeout(() => void refreshBinStatus(), 4000);
+      }
+    })();
+  });
+
+  // 关闭后台 LSP 会话（守护进程回收）
+  $<HTMLButtonElement>("menu-close-sessions").addEventListener("click", () => {
+    closeMenus();
+    void (async () => {
+      const el = $<HTMLElement>("bin-status");
+      let closed = 0;
+      try {
+        closed = await invoke<number>("session_close_all");
+      } catch {
+        closed = 0;
+      }
+      const orig = el.textContent;
+      el.textContent = closed > 0 ? t("sessions.closed") : t("sessions.none");
+      setTimeout(() => {
+        el.textContent = orig ?? "";
+        void refreshBinStatus();
+      }, 2500);
+    })();
+  });
+
+  // 打开应用数据目录（含 lsp 缓存与 eval 脚本）
+  $<HTMLButtonElement>("menu-open-data").addEventListener("click", () => {
+    closeMenus();
+    void (async () => {
+      try {
+        const dir = await invoke<string>("app_data_dir");
+        void openPath(dir);
+      } catch {
+        /* 打开失败静默 */
+      }
+    })();
   });
 
   // drag & drop（仅在 Tauri 环境可用）

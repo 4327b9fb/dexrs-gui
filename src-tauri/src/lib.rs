@@ -47,6 +47,9 @@ pub fn run() {
             session::session_notify,
             session::session_close,
             artifacts::save_eval_artifact,
+            binary::check_dexrs_update,
+            binary::app_data_dir,
+            session::session_close_all,
             artifacts::save_eval_script,
             artifacts::script_supported,
         ])

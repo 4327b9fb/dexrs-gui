@@ -368,6 +368,25 @@ pub async fn session_notify(
     .map_err(|e| format!("通知线程异常退出：{e}"))?
 }
 
+/// 关闭所有活跃会话，返回关闭数量（菜单「关闭后台会话」用）。
+#[tauri::command]
+pub async fn session_close_all(sessions: State<'_, Sessions>) -> Result<usize, String> {
+    let map = sessions.map.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ids: Vec<String> = map.lock().unwrap().keys().cloned().collect();
+        let n = ids.len();
+        for id in ids {
+            if let Some(h) = map.lock().unwrap().remove(&id) {
+                let _ = h.client.request("shutdown", Value::Null, Duration::from_secs(3));
+                let _ = h.client.notify("exit", Value::Null);
+            }
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| format!("会话线程异常退出：{e}"))?
+}
+
 /// 关闭会话：shutdown → exit → kill。
 #[tauri::command]
 pub async fn session_close(sessions: State<'_, Sessions>, session_id: String) -> Result<(), String> {
