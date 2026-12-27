@@ -30,6 +30,7 @@ type BrowserMode = "dir" | "session";
 let mode: BrowserMode = "dir";
 let sessionId = "";
 let sessionTarget = "java";
+let evalSessionId: string | null = null;
 let sessionProjectId = "";
 let sessionCacheDir = "";
 let sessionPrefix = ""; // 当前包前缀（点分）
@@ -711,6 +712,119 @@ async function showManifest(): Promise<void> {
   }
 }
 
+interface EvalReport {
+  status?: string;
+  value?: unknown;
+  threw?: { class?: string; message?: string } | null;
+  stackTrace?: string[];
+  refusal?: string | null;
+  trace?: unknown[];
+  mutatedStatics?: unknown[];
+  fuelUsed?: string | number;
+  missing_env?: unknown[];
+}
+
+async function ensureEvalSession(): Promise<string> {
+  if (evalSessionId) return evalSessionId;
+  const res = await lspRequest<{ sessionId?: string }>("dexrs/evalSessionOpen", {}, 120_000);
+  evalSessionId = res.sessionId ?? null;
+  if (!evalSessionId) throw new Error("evalSessionOpen: no sessionId");
+  return evalSessionId;
+}
+
+function resetEvalSession(): void {
+  evalSessionId = null;
+}
+
+function renderEvalReport(rep: EvalReport): string {
+  const lines: string[] = [];
+  const icon =
+    rep.status === "returned" ? "✅" : rep.status === "threw" ? "💥" : rep.status === "refused" ? "🚫" : "•";
+  lines.push(`${icon} status: ${rep.status ?? "?"}`);
+  if (rep.value !== null && rep.value !== undefined && rep.status === "returned") {
+    lines.push(`value: ${JSON.stringify(rep.value, null, 2)}`);
+  }
+  if (rep.threw) {
+    lines.push(`threw: ${rep.threw.class ?? "?"}${rep.threw.message ? ` — ${rep.threw.message}` : ""}`);
+  }
+  if (rep.refusal) lines.push(`refusal: ${rep.refusal}`);
+  if (rep.fuelUsed !== undefined) lines.push(`fuel: ${rep.fuelUsed}`);
+  if (rep.stackTrace?.length) lines.push("", "stackTrace:", ...rep.stackTrace.map((f) => `  ${f}`));
+  if (rep.mutatedStatics?.length) lines.push("", `mutatedStatics: ${rep.mutatedStatics.length}`);
+  if (rep.trace?.length) {
+    lines.push("", `trace (${rep.trace.length}):`);
+    for (const t of rep.trace.slice(0, 40)) lines.push(`  ${JSON.stringify(t)}`);
+    if (rep.trace.length > 40) lines.push(`  … +${rep.trace.length - 40}`);
+  }
+  if (rep.missing_env?.length) lines.push("", `missing_env: ${JSON.stringify(rep.missing_env)}`);
+  return lines.join("\n");
+}
+
+async function runEval(): Promise<void> {
+  const out = el<HTMLElement>("eval-result");
+  const method = el<HTMLInputElement>("eval-method").value.trim();
+  if (!method) {
+    out.textContent = t("eval.needMethod");
+    return;
+  }
+  let args: unknown[] = [];
+  const rawArgs = el<HTMLTextAreaElement>("eval-args").value.trim();
+  if (rawArgs) {
+    try {
+      const parsed = JSON.parse(rawArgs) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("args must be a JSON array");
+      args = parsed;
+    } catch (err) {
+      out.textContent = t("eval.badArgs", { err: String(err) });
+      return;
+    }
+  }
+  out.textContent = t("eval.running");
+  try {
+    const sid = await ensureEvalSession();
+    const rep = await lspRequest<EvalReport>(
+      "dexrs/evalSessionCall",
+      {
+        sessionId: sid,
+        method,
+        args,
+        traceCalls: el<HTMLInputElement>("eval-trace").checked,
+      },
+      180_000,
+    );
+    out.textContent = renderEvalReport(rep);
+  } catch (err) {
+    out.textContent = `${t("browser.loadFail", { err: String(err) })}`;
+  }
+}
+
+async function closeEvalSession(): Promise<void> {
+  const out = el<HTMLElement>("eval-result");
+  if (!evalSessionId) {
+    out.textContent = "";
+    return;
+  }
+  const sid = evalSessionId;
+  resetEvalSession();
+  try {
+    const res = await lspRequest<{ totalCalls?: unknown; totalFuel?: unknown }>(
+      "dexrs/evalSessionClose",
+      { sessionId: sid },
+      60_000,
+    );
+    out.textContent = `closed · calls=${res.totalCalls ?? "?"} fuel=${res.totalFuel ?? "?"}`;
+  } catch (err) {
+    out.textContent = `${t("browser.loadFail", { err: String(err) })}`;
+  }
+}
+
+function openEvalModal(): void {
+  const methodInput = el<HTMLInputElement>("eval-method");
+  if (!methodInput.value && curDescriptor.includes("->")) methodInput.value = curDescriptor;
+  el<HTMLElement>("eval-result").textContent = evalSessionId ? t("eval.sessionReady") : "";
+  show(el<HTMLElement>("eval-modal"), true);
+}
+
 /** 主界面「交互分析」入口 */
 export async function openSessionInput(input: string): Promise<void> {
   await openSession(input);
@@ -744,6 +858,7 @@ async function openSession(input: string): Promise<void> {
     show(el<HTMLElement>("session-search"), true);
     show(el<HTMLElement>("code-kind"), true);
     show(el<HTMLElement>("btn-manifest"), true);
+    show(el<HTMLElement>("btn-eval"), true);
     show(el<HTMLElement>("tree-type-chips"), false);
     codeKind = "smali";
     setKindButtons();
@@ -1486,6 +1601,10 @@ export function wireBrowser(): void {
     })();
   });
   el<HTMLButtonElement>("btn-manifest").addEventListener("click", () => void showManifest());
+  el<HTMLButtonElement>("btn-eval").addEventListener("click", () => openEvalModal());
+  el<HTMLButtonElement>("btn-close-eval").addEventListener("click", () => show(el<HTMLElement>("eval-modal"), false));
+  el<HTMLButtonElement>("btn-eval-run").addEventListener("click", () => void runEval());
+  el<HTMLButtonElement>("btn-eval-close-session").addEventListener("click", () => void closeEvalSession());
   el<HTMLButtonElement>("btn-open-export").addEventListener("click", () => void pickAndLoad());
   el<HTMLInputElement>("browser-filter").addEventListener("input", (e) => {
     renderTree((e.target as HTMLInputElement).value);

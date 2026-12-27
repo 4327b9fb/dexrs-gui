@@ -1218,3 +1218,36 @@ select:focus {
   max-width: 520px;
   width: 90vw;
 }
+
+.eval-card {
+  width: min(720px, 94vw);
+  max-height: 86vh;
+}
+
+.eval-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.eval-row .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.eval-result {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  min-height: 48px;
+}
