@@ -779,6 +779,36 @@ async function runEval(): Promise<void> {
       return;
     }
   }
+  // 高级参数：预设 / 通配打桩 / 方法打桩
+  const presets = [...document.querySelectorAll<HTMLButtonElement>("#eval-presets .chip.active")].map(
+    (c) => c.dataset.p ?? "",
+  );
+  let wildcardMocks: string[] = [];
+  const rawWildcard = el<HTMLInputElement>("eval-wildcard").value.trim();
+  if (rawWildcard) {
+    wildcardMocks = rawWildcard
+      .split(",")
+      .map((w) => w.trim())
+      .filter((w) => w.length > 0);
+    const bad = wildcardMocks.find((w) => !/^[A-Za-z0-9_$/.*;]+$/i.test(w));
+    if (bad) {
+      out.textContent = t("eval.badWildcard", { err: bad });
+      return;
+    }
+  }
+  let mocks: unknown[] = [];
+  const rawMocks = el<HTMLTextAreaElement>("eval-mocks").value.trim();
+  if (rawMocks) {
+    try {
+      const parsed = JSON.parse(rawMocks) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("mocks must be a JSON array");
+      mocks = parsed;
+    } catch (err) {
+      out.textContent = t("eval.badMocks", { err: String(err) });
+      return;
+    }
+  }
+
   out.textContent = t("eval.running");
   try {
     const sid = await ensureEvalSession();
@@ -789,6 +819,9 @@ async function runEval(): Promise<void> {
         method,
         args,
         traceCalls: el<HTMLInputElement>("eval-trace").checked,
+        ...(presets.length ? { presets } : {}),
+        ...(wildcardMocks.length ? { wildcardMocks } : {}),
+        ...(mocks.length ? { mocks } : {}),
       },
       180_000,
     );
@@ -1605,6 +1638,9 @@ export function wireBrowser(): void {
   el<HTMLButtonElement>("btn-close-eval").addEventListener("click", () => show(el<HTMLElement>("eval-modal"), false));
   el<HTMLButtonElement>("btn-eval-run").addEventListener("click", () => void runEval());
   el<HTMLButtonElement>("btn-eval-close-session").addEventListener("click", () => void closeEvalSession());
+  for (const chip of document.querySelectorAll<HTMLButtonElement>("#eval-presets .chip")) {
+    chip.addEventListener("click", () => chip.classList.toggle("active"));
+  }
   el<HTMLButtonElement>("btn-open-export").addEventListener("click", () => void pickAndLoad());
   el<HTMLInputElement>("browser-filter").addEventListener("input", (e) => {
     renderTree((e.target as HTMLInputElement).value);

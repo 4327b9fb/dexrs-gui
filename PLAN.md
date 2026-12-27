@@ -1,6 +1,7 @@
 # 路线图（Plan）
 
 > 当前版本 v0.1.0。阶段划分延续最初选型（原型 C：先向导后浏览器）。
+> ⚠️ 服务端接口形状（outline/manifest/findCallPath/eval 高级参数）为按 dexrs 源码推断实现，均带兜底逻辑；待真实 APK 验证反馈修正。
 
 ## ✅ 阶段一 · 任务向导（已完成）
 
@@ -15,16 +16,24 @@
 
 ## ✅ 阶段二 · 三栏代码浏览器 + serve 会话（已完成，89a2671）
 
-## 🚧 阶段三 · 逆向工作流深化（进行中）
+## ✅ 阶段三 · 逆向工作流深化（已完成，f4a9313）
+- [x] 调用面板（findCalls/findCallPath）、Kotlin 目标、组合搜索、xref 分页、字符串区块化
+- [x] UI 重构：菜单栏、单面板布局、最近任务弹窗
+- [x] 虚拟滚动、搜索分页、三态代码视图（smali/IR/Java）、右栏（概要/大纲/xref/调用/字符串引用）
+- [x] 大类性能：窗口化 chunk（DOM 有界，几何纯函数 Node 回归 11/11）
+- [x] eval 沙箱基础（evalSession Open/Call/Close，方法自动预填，JSON 数组参数）
+- [x] eval 高级参数：预设 chips（clean-device/root-clean/telemetry-noop/net-offline/all-permissions/dexguard，可多选）+ 通配打桩（逗号分隔 io.sentry.**）+ 方法打桩 JSON 编辑器
+
+## 🚧 阶段四 · 评估深化与工程化（进行中）
 - [x] 调用面板：dexrs/findCalls 调用点（类/方法模式）+ dexrs/findCallPath 调用链（from 当前类/方法 → 目标，depth 4 / 8 条路径，步骤可点击跳类）
 - [x] Kotlin 反编译目标：分析页选择 Java/Kotlin，session_open 透传 dexrs/openProject target；Java 视图按目标取 .kt/.java
 - [x] 组合搜索汇总：搜索类型新增「全部」，字符串+符号+资源并行汇总（数字/长十六进制输入追加常量），Promise.allSettled 容错，带类型徽标与总数
 - [x] 交叉引用分页：dexrs/references nextCursor + 加载更多
 - [x] 字符串引用展示区块化（不再覆盖右栏概要/大纲）
 - [x] UI 重构：菜单栏（文件/视图/工具），常驻右侧栏移除，最近任务收进弹窗（菜单「文件 → 最近任务…」）
-- [ ] 会话多项目 / dexrs/listProjects 支持（依 dexrs 能力评估）
+## 🚧 阶段四 · 沙箱求值深化
 
-- [ ] 基于 `dexrs serve` 守护模式的会话管理（打开 APK 时按需拉起、退出回收）
+- [ ] 基于 `dexrs serve` 守护模式的会话管理（大 APK 开会话提速；Rust 端工作量较大，后置）
 - [x] 左栏：类树（目录折叠、增量搜索过滤）
 - [x] 中栏：代码视图（smali / Java / Kotlin / XML / JSON 轻量语法高亮，大文件截断保护）
 - [x] 右栏：文件信息 + 静态概要（smali：类名/父类/方法数/字段数；java：包名/类名）
@@ -43,15 +52,13 @@
 - [ ] 大 APK 性能：虚拟滚动 + 服务端分页（参考 dexrs LSP 的符号索引与惰性反编译缓存）
 - [ ] 入口：向导执行 decompile/export 后一键「在浏览器中查看」
 
-## 🧭 阶段三 · 沙箱求值可视化
-
-- [ ] `eval` 会话 UI：预设（clean-device / dexguard …）勾选、`--mock` / `--vfs` 编辑器
+## 🧭 阶段四 · 沙箱求值深化（待排）
 - [ ] JS 脚本（`--script`）编辑与运行、产物（artifacts）浏览
 - [ ] `unpack` 报告（unpack-report.json）结构化展示
 
 ## 🧰 工程化
-
+- [ ] 应用内检查并更新 dexrs 版本（比对本地与 GitHub latest release，一键升级）— 建议下一个实现
 - [ ] 更新器（Tauri updater + Release 元数据）
-- [ ] Windows 代码签名 / macOS notarization
-- [ ] 应用内检查并更新 dexrs 版本（比对本地与 latest release）
-- [ ] 更多语言包（社区贡献式，见 AGENTS.md 的 i18n 约定）
+- [ ] Windows 代码签名 / macOS notarization（依赖证书）
+- [ ] 更多语言包（i18n 架构就绪，填词条即可）
+- [ ] 会话多项目 / dexrs/listProjects 支持（依 dexrs 能力评估，后置）

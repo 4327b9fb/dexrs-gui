@@ -1251,3 +1251,9 @@ select:focus {
   word-break: break-all;
   min-height: 48px;
 }
+
+.eval-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

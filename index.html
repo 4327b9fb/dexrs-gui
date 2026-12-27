@@ -206,6 +206,16 @@
             <input id="eval-method" type="text" class="mono" data-i18n-placeholder="eval.methodPh" autocomplete="off" />
             <label class="field-label" for="eval-args" data-i18n="eval.args"></label>
             <textarea id="eval-args" rows="3" class="mono" data-i18n-placeholder="eval.argsPh" spellcheck="false"></textarea>
+            <div class="eval-chips" id="eval-presets">
+              <button type="button" class="chip" data-p="clean-device">clean-device</button>
+              <button type="button" class="chip" data-p="root-clean">root-clean</button>
+              <button type="button" class="chip" data-p="telemetry-noop">telemetry-noop</button>
+              <button type="button" class="chip" data-p="net-offline">net-offline</button>
+              <button type="button" class="chip" data-p="all-permissions">all-permissions</button>
+              <button type="button" class="chip" data-p="dexguard">dexguard</button>
+            </div>
+            <input id="eval-wildcard" type="text" class="mono" data-i18n-placeholder="eval.wildcardPh" autocomplete="off" />
+            <textarea id="eval-mocks" rows="3" class="mono" data-i18n-placeholder="eval.mocksPh" spellcheck="false"></textarea>
             <div class="eval-row">
               <label class="check"><input id="eval-trace" type="checkbox" /> <span data-i18n="eval.trace"></span></label>
               <button id="btn-eval-run" class="primary-btn" type="button" data-i18n="eval.run"></button>
