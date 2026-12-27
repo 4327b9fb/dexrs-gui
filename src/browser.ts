@@ -1053,12 +1053,12 @@ async function closeEvalSession(): Promise<void> {
   const sid = evalSessionId;
   resetEvalSession();
   try {
-    const res = await lspRequest<{ totalCalls?: unknown; totalFuel?: unknown }>(
+    const res = await lspRequest<{ total_calls?: unknown; total_fuel?: unknown }>(
       "dexrs/evalSessionClose",
       { sessionId: sid },
       60_000,
     );
-    out.textContent = `closed · calls=${res.totalCalls ?? "?"} fuel=${res.totalFuel ?? "?"}`;
+    out.textContent = `closed · calls=${res.total_calls ?? "?"} fuel=${res.total_fuel ?? "?"}`;
   } catch (err) {
     out.textContent = `${t("browser.loadFail", { err: String(err) })}`;
   }
