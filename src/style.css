@@ -1835,3 +1835,109 @@ select:focus {
 .pal-item.sel { background: var(--accent-dim); }
 .pal-item.sel .pal-ic { color: var(--accent); }
 .pal-empty { padding: 20px; text-align: center; color: var(--faint); font-size: 13px; }
+
+/* ---------- Eval 工作台 ---------- */
+.esteps {
+  display: flex;
+  margin-bottom: 14px;
+}
+
+.estep {
+  flex: 1;
+  position: relative;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.estep::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: -50%;
+  width: 100%;
+  height: 1.5px;
+  background: var(--border);
+}
+
+.estep:first-child::before { display: none; }
+.estep.done::before, .estep.active::before { background: var(--ok); }
+
+.estep-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  flex-shrink: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+
+.estep.active { color: var(--fg); }
+.estep.active .estep-dot { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.estep.done { color: var(--muted); }
+.estep.done .estep-dot { border-color: var(--ok); color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); }
+
+#eval-fuel {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.ef-label { font-family: var(--mono); }
+.ef-bar { flex: 1; height: 7px; background: var(--panel3); border-radius: 99px; overflow: hidden; }
+.ef-bar i { display: block; height: 100%; width: 0%; background: var(--ok); border-radius: 99px; transition: width .5s; }
+.ef-num { font-size: 11px; }
+
+#eval-trace-box { margin: 8px 0; }
+
+.trace-head {
+  font-size: 11px;
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.trace-line {
+  border-left: 2px solid var(--border2);
+  padding-left: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.trace-line .tstep {
+  padding: 3px 0;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity .3s, transform .3s;
+}
+
+.trace-line .tstep.show { opacity: 1; transform: none; }
+.trace-line .tstep b { color: var(--fg); font-weight: 500; word-break: break-all; }
+
+.tbadge {
+  font-size: 9.5px;
+  border-radius: 4px;
+  padding: 0 5px;
+  margin-right: 6px;
+  background: var(--panel3);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.tbadge.jdk { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.tbadge.mock { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }

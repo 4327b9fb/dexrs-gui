@@ -883,6 +883,83 @@ async function ensureEvalSession(): Promise<string> {
   return evalSessionId;
 }
 
+function setEvalStep(n: 1 | 2 | 3): void {
+  for (let i = 1; i <= 3; i++) {
+    const st = document.getElementById(`estep-${i}`);
+    if (!st) continue;
+    st.classList.toggle("active", i === n);
+    st.classList.toggle("done", i < n);
+  }
+}
+
+function parseFuelNum(v: string | number | undefined): number | null {
+  if (v === undefined) return null;
+  const n = Number(String(v).replace(/[_,\s]/g, ""));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function renderEvalFuel(rep: EvalReport): void {
+  const box = document.getElementById("eval-fuel");
+  if (!box) return;
+  const used = parseFuelNum(rep.fuelUsed);
+  if (used === null) {
+    show(box, false);
+    return;
+  }
+  const maxRaw = $<HTMLInputElement>("eval-max-fuel").value.trim();
+  const max = Math.max(parseFuelNum(maxRaw) ?? 0, used, 1);
+  const pct = Math.min(100, (used / max) * 100);
+  show(box, true);
+  const fill = document.getElementById("eval-fuel-fill");
+  const num = document.getElementById("eval-fuel-num");
+  if (fill) {
+    fill.style.width = `${pct}%`;
+    fill.style.background = pct > 80 ? "var(--warn)" : "var(--ok)";
+  }
+  if (num) num.textContent = `${rep.fuelUsed}${maxRaw ? ` / ${maxRaw}` : ""}`;
+}
+
+/** trace → 时间线（kind/note 徽标；未知形状回退 JSON 文本） */
+function renderEvalTrace(rep: EvalReport): void {
+  const box = document.getElementById("eval-trace-box");
+  if (!box) return;
+  box.innerHTML = "";
+  const trace = rep.trace ?? [];
+  if (!trace.length) {
+    show(box, false);
+    return;
+  }
+  show(box, true);
+  const head = document.createElement("div");
+  head.className = "trace-head";
+  head.textContent = t("eval.traceSteps", { n: String(trace.length) });
+  box.appendChild(head);
+  const wrap = document.createElement("div");
+  wrap.className = "trace-line";
+  box.appendChild(wrap);
+  for (const item of trace.slice(0, 60)) {
+    const row = document.createElement("div");
+    row.className = "tstep";
+    const rec = (item ?? {}) as Record<string, unknown>;
+    const kind = typeof rec.kind === "string" ? rec.kind : typeof rec.note === "string" ? rec.note : "";
+    const target = typeof rec.target === "string" ? rec.target : typeof rec.method === "string" ? rec.method : "";
+    const depth = typeof rec.depth === "number" ? rec.depth : 0;
+    if (!target && !kind) {
+      row.textContent = `  ${JSON.stringify(item)}`;
+      row.classList.add("show");
+      wrap.appendChild(row);
+      continue;
+    }
+    const badge = kind
+      ? `<span class="tbadge ${/jdk|delegate/i.test(kind) ? "jdk" : /mock/i.test(kind) ? "mock" : ""}">${kind}</span>`
+      : "";
+    row.innerHTML = `${"&nbsp;".repeat(Math.min(depth, 6) * 2)}${badge}<b>${target || kind}</b>`;
+    wrap.appendChild(row);
+    // 依次浮现
+    setTimeout(() => row.classList.add("show"), 60 * wrap.querySelectorAll(".tstep").length);
+  }
+}
+
 function resetEvalSession(): void {
   evalSessionId = null;
 }
@@ -918,6 +995,9 @@ function renderEvalReport(rep: EvalReport): string {
 
 /** 产物 / 事件 / 建议打桩 的交互区（DOM 构建，避免 JSON 转义问题） */
 function renderEvalExtras(rep: EvalReport): void {
+  setEvalStep(3);
+  renderEvalFuel(rep);
+  renderEvalTrace(rep);
   const box = el<HTMLElement>("eval-extras");
   box.innerHTML = "";
 
@@ -1141,6 +1221,7 @@ async function runEval(): Promise<void> {
     return;
   }
 
+  setEvalStep(2);
   out.textContent = t("eval.running");
   try {
     const sid = await ensureEvalSession();

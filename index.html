@@ -272,6 +272,11 @@
             <button id="btn-close-eval" class="ghost-btn small" type="button">✕</button>
           </div>
           <div class="modal-body">
+            <div class="esteps">
+              <div class="estep active" id="estep-1"><span class="estep-dot">1</span><span data-i18n="eval.stepCfg"></span></div>
+              <div class="estep" id="estep-2"><span class="estep-dot">2</span><span data-i18n="eval.stepRun"></span></div>
+              <div class="estep" id="estep-3"><span class="estep-dot">3</span><span data-i18n="eval.stepResult"></span></div>
+            </div>
             <label class="field-label" for="eval-method" data-i18n="eval.method"></label>
             <input id="eval-method" type="text" class="mono" data-i18n-placeholder="eval.methodPh" autocomplete="off" />
             <label class="field-label" for="eval-args" data-i18n="eval.args"></label>
