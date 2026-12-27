@@ -943,6 +943,7 @@ function wireHome(): void {
   document.addEventListener("dexrs-gui:session-changed", () => {
     const has = hasActiveSession();
     $<HTMLElement>("rail-overview").hidden = !has;
+    if ($<HTMLElement>("overview-view").classList.contains("hidden") === false) void renderOverview();
     $<HTMLElement>("btn-ov-code").addEventListener("click", () => switchView("browser"));
     $<HTMLElement>("btn-ov-eval").addEventListener("click", () => {
       switchView("browser");
@@ -1004,7 +1005,7 @@ function onLanguageChange(): void {
 // ---------- wiring ----------
 function wire(): void {
   // view tabs & browser
-  for (const id of ["rail-home", "rail-wizard", "rail-browser", "rail-agent"]) {
+  for (const id of ["rail-home", "rail-overview", "rail-wizard", "rail-browser", "rail-agent"]) {
     el(id).addEventListener("click", () => {
       switchView((el(id).dataset.view ?? "home") as ViewId);
     });
