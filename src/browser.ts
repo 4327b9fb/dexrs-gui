@@ -1417,7 +1417,7 @@ function showEmptyCode(): void {
 
 // ---------- 入口 ----------
 
-async function pickAndLoad(): Promise<void> {
+export async function pickAndLoad(): Promise<void> {
   const picked = await open({ directory: true, multiple: false });
   if (!picked) return;
   await loadRoot(picked as string);

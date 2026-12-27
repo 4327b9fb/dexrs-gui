@@ -210,6 +210,8 @@ body {
 }
 
 .panel {
+  flex: 1;
+  min-width: 0;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -223,11 +225,6 @@ body {
   flex-direction: column;
 }
 
-#sidebar {
-  width: 280px;
-  flex-shrink: 0;
-  overflow-y: auto;
-}
 
 .step {
   flex: 1;
@@ -550,58 +547,6 @@ select:focus {
 .run-result.fail {
   border-color: var(--danger);
   color: var(--danger);
-}
-
-/* ---------- sidebar ---------- */
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-#sidebar h2 {
-  font-size: 14px;
-  margin: 0;
-}
-
-.recent {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.recent li {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
-  background: var(--panel-2);
-}
-
-.recent li:hover {
-  border-color: var(--border-strong);
-}
-
-.recent .r-cmd {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--accent);
-}
-
-.recent .r-file {
-  font-size: 12px;
-  color: var(--text);
-  word-break: break-all;
-  margin-top: 2px;
-}
-
-.recent .r-meta {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
 }
 
 
@@ -1205,4 +1150,71 @@ select:focus {
 
 .search-total {
   padding: 6px 2px;
+}
+
+/* ---------- menu bar ---------- */
+#menubar {
+  display: flex;
+  gap: 2px;
+  padding: 4px 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.menu {
+  position: relative;
+}
+
+.menu-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+}
+
+.menu-btn:hover {
+  background: var(--panel);
+}
+
+.menu-drop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 180px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  padding: 4px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-item {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.menu-item:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#recent-modal .modal-card {
+  max-width: 520px;
+  width: 90vw;
 }

@@ -4,7 +4,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput } from "./browser";
+import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad } from "./browser";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   COMMANDS,
@@ -750,10 +750,61 @@ function wire(): void {
     if (typeof sel === "string") $<HTMLInputElement>("input-dexrs-path").value = sel;
   });
 
-  // recent
+  // recent（弹窗内）
   $<HTMLButtonElement>("btn-clear-recent").addEventListener("click", () => {
     localStorage.removeItem(RECENT_KEY);
     renderRecent();
+  });
+  $<HTMLButtonElement>("btn-close-recent").addEventListener("click", () =>
+    show($<HTMLElement>("recent-modal"), false),
+  );
+
+  // 菜单栏
+  const closeMenus = (): void => {
+    for (const d of document.querySelectorAll<HTMLElement>(".menu-drop")) d.classList.add("hidden");
+  };
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".menu-btn")) {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const drop = document.querySelector<HTMLElement>(`.menu-drop[data-drop="${btn.dataset.menu}"]`)!;
+      const wasHidden = drop.classList.contains("hidden");
+      closeMenus();
+      if (wasHidden) drop.classList.remove("hidden");
+    });
+  }
+  document.addEventListener("click", () => closeMenus());
+  for (const drop of document.querySelectorAll<HTMLElement>(".menu-drop")) {
+    drop.addEventListener("click", (e) => e.stopPropagation());
+  }
+  $<HTMLButtonElement>("menu-open-apk").addEventListener("click", () => {
+    closeMenus();
+    switchView("wizard");
+    void pickFile();
+  });
+  $<HTMLButtonElement>("menu-open-dir").addEventListener("click", () => {
+    closeMenus();
+    void pickAndLoad();
+  });
+  $<HTMLButtonElement>("menu-open-recent").addEventListener("click", () => {
+    closeMenus();
+    renderRecent();
+    show($<HTMLElement>("recent-modal"), true);
+  });
+  $<HTMLButtonElement>("menu-view-analyze").addEventListener("click", () => {
+    closeMenus();
+    switchView("wizard");
+  });
+  $<HTMLButtonElement>("menu-view-browser").addEventListener("click", () => {
+    closeMenus();
+    switchView("browser");
+  });
+  $<HTMLButtonElement>("menu-settings").addEventListener("click", () => {
+    closeMenus();
+    void openSettings();
+  });
+  $<HTMLButtonElement>("menu-download").addEventListener("click", () => {
+    closeMenus();
+    void doDownload();
   });
 
   // drag & drop（仅在 Tauri 环境可用）

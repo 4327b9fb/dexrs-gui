@@ -25,6 +25,31 @@
         </div>
       </header>
 
+      <nav id="menubar" role="menubar">
+        <div class="menu">
+          <button type="button" class="menu-btn" data-menu="file" data-i18n="menu.file"></button>
+          <div class="menu-drop hidden" data-drop="file">
+            <button type="button" class="menu-item" id="menu-open-apk" data-i18n="menu.file.openApk"></button>
+            <button type="button" class="menu-item" id="menu-open-dir" data-i18n="menu.file.openDir"></button>
+            <button type="button" class="menu-item" id="menu-open-recent" data-i18n="menu.file.recent"></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menu-btn" data-menu="view" data-i18n="menu.view"></button>
+          <div class="menu-drop hidden" data-drop="view">
+            <button type="button" class="menu-item" id="menu-view-analyze" data-i18n="view.wizard"></button>
+            <button type="button" class="menu-item" id="menu-view-browser" data-i18n="view.browser"></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menu-btn" data-menu="tools" data-i18n="menu.tools"></button>
+          <div class="menu-drop hidden" data-drop="tools">
+            <button type="button" class="menu-item" id="menu-settings" data-i18n="settings"></button>
+            <button type="button" class="menu-item" id="menu-download" data-i18n="dl.title"></button>
+          </div>
+        </div>
+      </nav>
+
       <main id="layout">
         <section id="browser-view" class="panel hidden">
           <div id="browser-head">
@@ -145,14 +170,7 @@
           </div>
         </section>
 
-        <aside id="sidebar" class="panel">
-          <div class="sidebar-head">
-            <h2 data-i18n="recent.title"></h2>
-            <button id="btn-clear-recent" class="ghost-btn small" type="button" data-i18n="recent.clear"></button>
-          </div>
-          <ul id="recent" class="recent"></ul>
-          <p id="recent-empty" class="hint" data-i18n="recent.empty"></p>
-        </aside>
+
       </main>
 
       <!-- Download progress dialog -->
@@ -176,6 +194,20 @@
       </div>
 
       <!-- Settings modal -->
+      <div id="recent-modal" class="modal hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 data-i18n="recent.title"></h2>
+            <button id="btn-close-recent" class="ghost-btn small" type="button">✕</button>
+          </div>
+          <div class="modal-body">
+            <button id="btn-clear-recent" class="ghost-btn small" type="button" data-i18n="recent.clear"></button>
+            <ul id="recent" class="recent"></ul>
+            <p id="recent-empty" class="hint" data-i18n="recent.empty"></p>
+          </div>
+        </div>
+      </div>
+
       <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-head">
