@@ -29,6 +29,7 @@ let dirType = "all"; // 目录模式类型过滤
 type BrowserMode = "dir" | "session";
 let mode: BrowserMode = "dir";
 let sessionId = "";
+let sessionTarget = "java";
 let sessionProjectId = "";
 let sessionCacheDir = "";
 let sessionPrefix = ""; // 当前包前缀（点分）
@@ -340,7 +341,8 @@ function setKindButtons(): void {
 }
 
 function classJavaRelPath(descriptor: string): string {
-  return `${descriptor.replace(/^L/, "").replace(/;$/, "")}.java`;
+  const ext = sessionTarget === "kotlin" ? "kt" : "java";
+  return `${descriptor.replace(/^L/, "").replace(/;$/, "")}.${ext}`;
 }
 
 /** Java 视图：didOpen 空文档触发服务端按需反编译写盘，然后轮询读取 */
@@ -503,6 +505,108 @@ async function renderXrefs(): Promise<void> {
     });
   }
   void renderOutline(infoEl);
+  renderCallsBlock(infoEl);
+}
+
+interface CallSite {
+  callerDescriptor?: string;
+  calleeDescriptor?: string;
+  offset?: string;
+  invokeKind?: string;
+}
+
+/** 调用面板：调用点（findCalls）+ 调用链搜索（findCallPath） */
+function renderCallsBlock(infoEl: HTMLElement): void {
+  const isMethod = curDescriptor.includes("->");
+  const targetForFind = isMethod ? undefined : curDescriptor;
+  const methodPattern = isMethod ? curDescriptor : undefined;
+  const html =
+    `<details class="outline-box"><summary class="info-k">${t("calls.title")}</summary>` +
+    `<button type="button" id="btn-find-calls" class="ghost-btn small">${t("calls.sites")}</button>` +
+    `<div class="calls-path-row">` +
+    `<input id="calls-path-to" type="text" placeholder="${t("calls.toPh")}" class="mono" autocomplete="off" />` +
+    `<button type="button" id="btn-call-path" class="ghost-btn small">${t("calls.search")}</button>` +
+    `</div>` +
+    `<div id="calls-result"></div>` +
+    `</details>`;
+  infoEl.insertAdjacentHTML("beforeend", html);
+
+  const renderSites = (items: CallSite[]): void => {
+    const box = infoEl.querySelector<HTMLElement>("#calls-result")!;
+    box.innerHTML = items.length
+      ? items
+          .map(
+            (it) =>
+              `<button type="button" class="xref-row mono call-site" data-desc="${it.callerDescriptor ?? ""}">` +
+              `${it.callerDescriptor ?? ""}${it.offset ? ` <span class="xref-at">@${it.offset}</span>` : ""}` +
+              `</button>`,
+          )
+          .join("")
+      : `<p class="hint">${t("calls.none")}</p>`;
+    for (const b of box.querySelectorAll<HTMLButtonElement>(".call-site")) {
+      b.addEventListener("click", () => {
+        const d = b.dataset.desc ?? "";
+        if (d) void openSessionClass(classOfDescriptor(d));
+      });
+    }
+  };
+
+  infoEl.querySelector<HTMLButtonElement>("#btn-find-calls")?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const params: Record<string, unknown> = { limit: 80 };
+        if (methodPattern) params.methodPattern = methodPattern;
+        else params.classPattern = targetForFind;
+        const res = await lspRequest<{ items?: CallSite[] }>("dexrs/findCalls", params, 60_000);
+        renderSites(res.items ?? []);
+      } catch (err) {
+        const box = infoEl.querySelector<HTMLElement>("#calls-result")!;
+        box.innerHTML = `<p class="hint">${t("browser.loadFail", { err: String(err) })}</p>`;
+      }
+    })();
+  });
+
+  infoEl.querySelector<HTMLButtonElement>("#btn-call-path")?.addEventListener("click", () => {
+    void (async () => {
+      const to = infoEl.querySelector<HTMLInputElement>("#calls-path-to")?.value.trim() ?? "";
+      const box = infoEl.querySelector<HTMLElement>("#calls-result")!;
+      if (!to) return;
+      try {
+        const res = await lspRequest<{
+          paths?: { depth: number; steps: CallSite[] }[];
+          visitedNodes?: number;
+        }>(
+          "dexrs/findCallPath",
+          { from: curDescriptor, to, maxDepth: 4, maxPaths: 8 },
+          120_000,
+        );
+        const paths = res.paths ?? [];
+        box.innerHTML = paths.length
+          ? paths
+              .map((p) =>
+                p.steps
+                  .map(
+                    (st, idx) =>
+                      `<button type="button" class="xref-row mono call-site" data-desc="${st.callerDescriptor ?? ""}">` +
+                      `${"· ".repeat(idx)}${st.callerDescriptor ?? ""} → ${st.calleeDescriptor ?? ""} @${st.offset ?? "?"}` +
+                      `</button>`,
+                  )
+                  .join("") + `<div class="hint">--- depth ${p.depth} ---</div>`,
+              )
+              .join("")
+          : `<p class="hint">${t("calls.none")}</p>` +
+            (res.visitedNodes ? `<p class="hint">${t("calls.visited", { n: String(res.visitedNodes) })}</p>` : "");
+        for (const b of box.querySelectorAll<HTMLButtonElement>(".call-site")) {
+          b.addEventListener("click", () => {
+            const d = b.dataset.desc ?? "";
+            if (d) void openSessionClass(classOfDescriptor(d));
+          });
+        }
+      } catch (err) {
+        box.innerHTML = `<p class="hint">${t("browser.loadFail", { err: String(err) })}</p>`;
+      }
+    })();
+  });
 }
 
 interface ManifestInfo {
@@ -572,11 +676,16 @@ async function openSession(input: string): Promise<void> {
   }
   treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionLoading")}</div>`;
   try {
-    const info = await invoke<{ session_id: string; project_id?: string; cache_dir?: string; input: string }>(
-      "session_open",
-      { input },
-    );
+    const targetSel = $<HTMLSelectElement>("session-target");
+    const info = await invoke<{
+      session_id: string;
+      project_id?: string;
+      cache_dir?: string;
+      target?: string;
+      input: string;
+    }>("session_open", { input, target: targetSel?.value ?? "java" });
     sessionId = info.session_id;
+    sessionTarget = info.target ?? "java";
     sessionProjectId = info.project_id ?? "";
     sessionCacheDir = info.cache_dir ?? "";
     sessionPkgRoot = info.input;

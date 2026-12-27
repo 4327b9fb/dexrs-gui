@@ -209,6 +209,8 @@ pub struct SessionInfo {
     pub input: String,
     /// 反编译产物缓存根（--cache-dir），前端据此拼接类源码路径
     pub cache_dir: Option<String>,
+    /// 反编译目标（java / kotlin）
+    pub target: Option<String>,
 }
 
 /// 打开一个 LSP 会话：spawn `dexrs lsp` + initialize + dexrs/openProject。
@@ -217,9 +219,10 @@ pub async fn session_open(
     app: AppHandle,
     sessions: State<'_, Sessions>,
     input: String,
+    target: Option<String>,
 ) -> Result<SessionInfo, String> {
     let map = sessions.map.clone();
-    tauri::async_runtime::spawn_blocking(move || session_open_impl(&app, &map, &input))
+    tauri::async_runtime::spawn_blocking(move || session_open_impl(&app, &map, &input, target.as_deref()))
         .await
         .map_err(|e| format!("会话线程异常退出：{e}"))?
 }
@@ -228,6 +231,7 @@ fn session_open_impl(
     app: &AppHandle,
     map: &Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     input: &str,
+    target: Option<&str>,
 ) -> Result<SessionInfo, String> {
     let detection = resolve_binary(app, None)?;
     let detection = detection
@@ -276,8 +280,12 @@ fn session_open_impl(
         .map_err(|e| format!("initialize 失败：{e}"))?;
     client.notify("initialized", json!({})).map_err(|e| e.to_string())?;
 
+    let open_params = match target {
+        Some(t) if t.eq_ignore_ascii_case("kotlin") => json!({ "input": input, "target": "kotlin" }),
+        _ => json!({ "input": input }),
+    };
     let proj = client
-        .request("dexrs/openProject", json!({ "input": input }), OPEN_PROJECT_TIMEOUT)
+        .request("dexrs/openProject", open_params, OPEN_PROJECT_TIMEOUT)
         .map_err(|e| format!("打开项目失败：{e}"))?;
     let project_id = proj
         .get("projectId")
@@ -311,6 +319,10 @@ fn session_open_impl(
         input_kind,
         input: input.to_string(),
         cache_dir: Some(cache_dir_str),
+        target: proj
+            .get("target")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     })
 }
 

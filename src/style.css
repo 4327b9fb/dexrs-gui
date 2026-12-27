@@ -1176,3 +1176,29 @@ select:focus {
 .search-more {
   margin: 8px 0;
 }
+
+.target-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.target-row .field-label {
+  margin: 0;
+}
+
+.target-row select {
+  width: auto;
+}
+
+.calls-path-row {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.calls-path-row input {
+  flex: 1;
+  min-width: 0;
+}

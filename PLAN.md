@@ -15,6 +15,12 @@
 
 ## ✅ 阶段二 · 三栏代码浏览器 + serve 会话（已完成，89a2671）
 
+## 🚧 阶段三 · 逆向工作流深化（进行中）
+- [x] 调用面板：dexrs/findCalls 调用点（类/方法模式）+ dexrs/findCallPath 调用链（from 当前类/方法 → 目标，depth 4 / 8 条路径，步骤可点击跳类）
+- [x] Kotlin 反编译目标：分析页选择 Java/Kotlin，session_open 透传 dexrs/openProject target；Java 视图按目标取 .kt/.java
+- [ ] 组合搜索结果汇总（字符串+符号+常量一次搜）
+- [ ] 会话多项目 / dexrs/listProjects 支持（如 dexrs 支持）
+
 - [ ] 基于 `dexrs serve` 守护模式的会话管理（打开 APK 时按需拉起、退出回收）
 - [x] 左栏：类树（目录折叠、增量搜索过滤）
 - [x] 中栏：代码视图（smali / Java / Kotlin / XML / JSON 轻量语法高亮，大文件截断保护）
