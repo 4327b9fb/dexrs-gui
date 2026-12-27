@@ -328,6 +328,32 @@ function sortedDirs(node: DirNode): [string, DirNode][] {
 }
 
 // ---------- 会话模式：包树 / 类 / smali / xref ----------
+let sessionAutoExpanded = false;
+
+/** 树底「最近打开」：利用包列表之后的空白，同时是跨包跳转捷径（幂等重建） */
+function updateTreeRecent(): void {
+  const treeEl = el<HTMLElement>("browser-tree");
+  if (mode !== "session") return;
+  treeEl.querySelector(".tree-recent")?.remove();
+  if (openTabs.length < 2) return;
+  const d = document.createElement("details");
+  d.className = "tree-recent";
+  d.open = openTabs.length > 3;
+  const sum = document.createElement("summary");
+  sum.className = "tree-file";
+  sum.textContent = `🕘 ${t("tree.recent")} (${openTabs.length - 1})`;
+  d.appendChild(sum);
+  for (const tabDesc of openTabs.slice(1, 7)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tree-file tree-class";
+    b.textContent = `↩ ${tabDesc.slice(1, -1).split("/").pop() ?? tabDesc}`;
+    b.title = tabDesc;
+    b.addEventListener("click", () => void openSessionClass(tabDesc));
+    d.appendChild(b);
+  }
+  treeEl.appendChild(d);
+}
 
 function renderSessionTree(filter: string): void {
   const treeEl = el<HTMLElement>("browser-tree");
@@ -373,6 +399,13 @@ function renderSessionTree(filter: string): void {
         });
         treeEl.appendChild(btn);
       }
+      // 首次渲染只有顶层包 → 自动展开第一个包，避免左侧大面积空白
+      if (!sessionAutoExpanded && !sessionPrefix && pkgs.length > 0) {
+        sessionAutoExpanded = true;
+        const first = pkgs[0];
+        sessionPrefix = `${first.name}.`;
+        return renderSessionTree(filter);
+      }
       // 当前包下的类（workspace/symbol；查询用斜杠路径形式匹配描述符子串）
       const q = sessionPrefix.replace(/\.$/, "");
       if (q) {
@@ -402,6 +435,7 @@ function renderSessionTree(filter: string): void {
       if (treeEl.querySelectorAll(".tree-file").length === 0) {
         treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.noMatch")}</div>`;
       }
+      updateTreeRecent();
     } catch (err) {
       treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
     }
@@ -443,6 +477,7 @@ function addTab(descriptor: string): void {
   if (!openTabs.includes(descriptor)) {
     openTabs.push(descriptor);
     if (openTabs.length > 8) openTabs.shift();
+    updateTreeRecent();
   }
   activeTab = descriptor;
   renderTabs();
@@ -1682,6 +1717,7 @@ async function openSession(input: string): Promise<void> {
     show(el<HTMLElement>("tree-type-chips"), false);
     codeKind = "smali";
     setKindButtons();
+    sessionAutoExpanded = false;
     navStack = [];
     navIdx = -1;
     navFwd = [];

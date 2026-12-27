@@ -2080,3 +2080,12 @@ select:focus {
 
 .calls-sep { flex: 1; }
 .chiprow .chip { white-space: nowrap; }
+
+/* 树底最近打开 */
+.tree-recent {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+.tree-recent summary { cursor: pointer; color: var(--muted); }
+.tree-recent summary:hover { color: var(--accent); }
