@@ -23,6 +23,7 @@ const RENDER_CHUNK = 1500; // 分块渲染行数
 let root = "";
 let entries: TreeEntry[] = [];
 let loaded = false;
+let dirType = "all"; // 目录模式类型过滤
 
 // ---------- 会话模式状态 ----------
 type BrowserMode = "dir" | "session";
@@ -67,7 +68,6 @@ async function lspRequest<T>(method: string, params: unknown, timeoutMs?: number
 // 当前打开文件的状态
 let curLines: string[] = [];
 let curLang = "plain";
-let rendered = 0;
 let searchHits: number[] = []; // 命中行号
 let curHit = -1;
 
@@ -368,7 +368,7 @@ async function openSessionJava(descriptor: string): Promise<void> {
       curLang = "java";
       curLines = tf.content.split("\n");
       resetCodeView();
-      appendCodeChunk();
+      renderCodeView();
       void renderXrefs();
       return;
     } catch {
@@ -399,7 +399,7 @@ async function openSessionClass(descriptor: string): Promise<void> {
     curLang = codeKind === "ir" ? "java" : "smali";
     curLines = (res.text ?? "").split("\n");
     resetCodeView();
-    appendCodeChunk();
+    renderCodeView();
     void renderXrefs();
   } catch (err) {
     codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
@@ -553,7 +553,7 @@ async function showManifest(): Promise<void> {
     curLines = lines;
     curDescriptor = "";
     resetCodeView();
-    appendCodeChunk();
+    renderCodeView();
   } catch (err) {
     el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
   }
@@ -587,6 +587,7 @@ async function openSession(input: string): Promise<void> {
     show(el<HTMLElement>("session-search"), true);
     show(el<HTMLElement>("code-kind"), true);
     show(el<HTMLElement>("btn-manifest"), true);
+    show(el<HTMLElement>("tree-type-chips"), false);
     codeKind = "smali";
     setKindButtons();
     openTabs.length = 0;
@@ -600,6 +601,15 @@ async function openSession(input: string): Promise<void> {
   }
 }
 
+function entryType(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".smali")) return "smali";
+  if (lower.endsWith(".java") || lower.endsWith(".kt")) return "java";
+  if (lower.endsWith(".xml")) return "xml";
+  if (/.(png|webp|jpg|jpeg|gif|svg|mp3|ogg|wav|m4a|mp4|ttf|otf|arsc)$/.test(lower)) return "res";
+  return "other";
+}
+
 function renderTree(filter: string): void {
   if (mode === "session") {
     renderSessionTree(filter);
@@ -607,12 +617,17 @@ function renderTree(filter: string): void {
   }
   const treeEl = el<HTMLElement>("browser-tree");
   treeEl.innerHTML = "";
+  show(el<HTMLElement>("tree-type-chips"), mode === "dir");
   if (!loaded) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.empty")}</div>`;
     return;
   }
   const f = filter.trim().toLowerCase();
-  const list = f ? entries.filter((e) => e.path.toLowerCase().includes(f)) : entries;
+  const list = entries.filter(
+    (e) =>
+      (f ? e.path.toLowerCase().includes(f) : true) &&
+      (dirType === "all" || entryType(e.path.split("/").pop() ?? e.path) === dirType),
+  );
   el<HTMLElement>("browser-root").textContent = root;
   if (list.length === 0) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.noMatch")}</div>`;
@@ -660,42 +675,123 @@ function renderTree(filter: string): void {
   treeEl.appendChild(frag);
 }
 
-// ---------- 代码渲染（行号 + 分块） ----------
+// ---------- 代码渲染（行号 + 虚拟滚动） ----------
 
-function appendCodeChunk(): void {
+/** 行号 → chunk 序号（纯函数） */
+export function chunkOfLine(i: number): number {
+  return Math.floor(i / RENDER_CHUNK);
+}
+
+/** 视口覆盖的 chunk 范围（含前后缓冲，纯函数） */
+export function visibleChunkRange(scrollTop: number, viewportH: number, lineH: number): [number, number] {
+  const lh = Math.max(1, lineH);
+  const total = Math.max(1, RENDER_CHUNK * lh);
+  const first = Math.max(0, Math.floor(scrollTop / total) - 1);
+  const last = Math.floor((scrollTop + Math.max(1, viewportH)) / total) + 2;
+  return [first, last];
+}
+
+/** 某个 chunk 的占位高度（纯函数，剩余行数 × 行高） */
+export function chunkGapHeight(chunk: number, totalLines: number, lineH: number): number {
+  const start = chunk * RENDER_CHUNK;
+  const rows = Math.min(RENDER_CHUNK, totalLines - start);
+  return Math.max(0, rows) * Math.max(1, lineH);
+}
+
+let chunkEls: (HTMLElement | null)[] = []; // null = 已折叠为占位
+let codeLineH = 20; // 运行时测量，单行像素高
+
+function codeTotalChunks(): number {
+  return Math.ceil(curLines.length / RENDER_CHUNK) || 0;
+}
+
+function buildCodeLine(i: number): HTMLElement {
+  const div = document.createElement("div");
+  div.className = "code-line";
+  div.dataset.i = String(i);
+  const ln = document.createElement("span");
+  ln.className = "ln";
+  ln.textContent = String(i + 1);
+  const lc = document.createElement("span");
+  lc.className = "lc";
+  lc.innerHTML = highlightLine(curLines[i], curLang) || "&nbsp;";
+  div.append(ln, lc);
+  return div;
+}
+
+/** 渲染（或恢复）一个 chunk 的行 DOM */
+function ensureCodeChunk(ci: number): HTMLElement | null {
+  const total = codeTotalChunks();
+  if (ci < 0 || ci >= total) return null;
   const codeEl = el<HTMLElement>("browser-code");
-  const end = Math.min(rendered + RENDER_CHUNK, curLines.length);
-  const frag = document.createDocumentFragment();
-  for (let i = rendered; i < end; i++) {
-    const div = document.createElement("div");
-    div.className = "code-line";
-    div.dataset.i = String(i);
-    const ln = document.createElement("span");
-    ln.className = "ln";
-    ln.textContent = String(i + 1);
-    const lc = document.createElement("span");
-    lc.className = "lc";
-    lc.innerHTML = highlightLine(curLines[i], curLang) || "&nbsp;";
-    div.append(ln, lc);
-    frag.appendChild(div);
+  let slot = codeEl.querySelector<HTMLElement>(`.code-chunk[data-c="${ci}"]`);
+  if (!slot) {
+    slot = document.createElement("div");
+    slot.className = "code-chunk";
+    slot.dataset.c = String(ci);
+    // 插到正确位置（骨架顺序无关紧要，但保持顺序利于滚动条稳定）
+    codeEl.appendChild(slot);
   }
-  const more = codeEl.querySelector(".code-more");
-  if (more) more.remove();
-  codeEl.appendChild(frag);
-  rendered = end;
-  if (rendered < curLines.length) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "code-more ghost-btn small";
-    btn.textContent = t("browser.showMore", { n: String(curLines.length - rendered) });
-    btn.addEventListener("click", () => appendCodeChunk());
-    codeEl.appendChild(btn);
+  if (chunkEls[ci]) return slot; // 已渲染
+  const frag = document.createDocumentFragment();
+  const start = ci * RENDER_CHUNK;
+  const end = Math.min(start + RENDER_CHUNK, curLines.length);
+  for (let i = start; i < end; i++) frag.appendChild(buildCodeLine(i));
+  slot.innerHTML = "";
+  slot.appendChild(frag);
+  chunkEls[ci] = slot;
+  return slot;
+}
+
+/** 折叠 chunk 为等高占位，控制长文档 DOM 规模 */
+function collapseCodeChunk(ci: number): void {
+  const codeEl = el<HTMLElement>("browser-code");
+  const slot = codeEl.querySelector<HTMLElement>(`.code-chunk[data-c="${ci}"]`);
+  if (!slot || !chunkEls[ci]) return;
+  const gap = document.createElement("div");
+  gap.className = "code-gap";
+  gap.style.height = `${chunkGapHeight(ci, curLines.length, codeLineH)}px`;
+  slot.innerHTML = "";
+  slot.appendChild(gap);
+  chunkEls[ci] = null;
+}
+
+/** 依据滚动位置渲染可见 chunk、折叠远离 chunk（rAF 节流） */
+let virtualScheduled = false;
+function scheduleVirtualRender(): void {
+  if (virtualScheduled) return;
+  virtualScheduled = true;
+  requestAnimationFrame(() => {
+    virtualScheduled = false;
+    const codeEl = el<HTMLElement>("browser-code");
+    const total = codeTotalChunks();
+    if (total === 0) return;
+    const [lo, hi] = visibleChunkRange(codeEl.scrollTop, codeEl.clientHeight, codeLineH);
+    for (let c = 0; c < total; c++) {
+      if (c >= lo && c <= hi) ensureCodeChunk(c);
+      else if (c < lo - 4 || c > hi + 8) collapseCodeChunk(c);
+    }
+  });
+}
+
+/** 重置并重建代码视图骨架，渲染首部 chunk */
+function renderCodeView(): void {
+  const codeEl = el<HTMLElement>("browser-code");
+  codeEl.innerHTML = "";
+  chunkEls = new Array(codeTotalChunks()).fill(null);
+  if (curLines.length > 0) {
+    ensureCodeChunk(0);
+    ensureCodeChunk(1);
+    const first = codeEl.querySelector<HTMLElement>(".code-line");
+    if (first && first.offsetHeight > 0) codeLineH = first.offsetHeight;
+    // 用真实行高重建占位高度
+    for (let c = 0; c < codeTotalChunks(); c++) {
+      if (!chunkEls[c]) collapseCodeChunk(c);
+    }
   }
 }
 
 function resetCodeView(): void {
-  el<HTMLElement>("browser-code").innerHTML = "";
-  rendered = 0;
   searchHits = [];
   curHit = -1;
   el<HTMLElement>("code-search-count").textContent = "";
@@ -734,15 +830,8 @@ function updateSearchPos(): void {
     return;
   }
   countEl.textContent = `${curHit + 1} / ${searchHits.length}`;
-  const target = curLines.length - rendered > 0 && searchHits[curHit] >= rendered
-    ? null
-    : searchHits[curHit];
-  // 若命中行尚未渲染，先补渲染到该行
-  if (target === null || searchHits[curHit] >= rendered) {
-    while (rendered <= searchHits[curHit] && rendered < curLines.length) {
-      appendCodeChunk();
-    }
-  }
+  // 确保命中行所在 chunk 已渲染
+  ensureCodeChunk(chunkOfLine(searchHits[curHit]));
   const lineEl = el<HTMLElement>("browser-code").querySelector(
     `.code-line[data-i="${searchHits[curHit]}"]`,
   );
@@ -820,7 +909,7 @@ async function openFile(rel: string): Promise<void> {
   curLines = tf.content.split("\n");
   if (tf.truncated) curLines.push(`… ${t("browser.truncated")}`);
   resetCodeView();
-  appendCodeChunk();
+  renderCodeView();
   renderInfo(rel, tf);
 }
 
@@ -843,6 +932,8 @@ interface SearchRow {
   onClick?: () => void;
 }
 
+let searchState: { kind: string; q: string; cursor: string | null } | null = null;
+
 async function showStringSites(item: { value?: string; sites?: { methodDescriptor?: string; at?: string }[] }): Promise<void> {
   const infoEl = el<HTMLElement>("browser-info");
   const sites = item.sites ?? [];
@@ -863,6 +954,106 @@ async function showStringSites(item: { value?: string; sites?: { methodDescripto
       if (d.startsWith("L")) void openSessionClass(d);
     });
   }
+}
+
+async function fetchSearchPage(
+  kind: string,
+  q: string,
+  cursor: string | null,
+): Promise<{ rows: SearchRow[]; nextCursor: string | null }> {
+  const rows: SearchRow[] = [];
+  let nextCursor: string | null = null;
+  if (kind === "strings") {
+    const res = await lspRequest<{
+      dex_strings?: { items?: { value?: string; sites?: { methodDescriptor?: string; at?: string }[] }[]; nextCursor?: string | null };
+      decrypted_strings?: { value?: string; methodDescriptor?: string }[];
+    }>(
+      "dexrs/searchStrings",
+      { query: q, matchMode: "contains", limit: 80, cursor: cursor ?? undefined },
+      60_000,
+    );
+    for (const it of res.dex_strings?.items ?? []) {
+      rows.push({
+        label: it.value ?? "",
+        sub: t("search.sites", { n: String((it.sites ?? []).length) }),
+        onClick: () => void showStringSites(it),
+      });
+    }
+    for (const d of res.decrypted_strings ?? []) {
+      rows.push({ label: `🔓 ${d.value ?? ""}`, sub: d.methodDescriptor ?? "" });
+    }
+    nextCursor = res.dex_strings?.nextCursor ?? null;
+  } else if (kind === "symbols") {
+    const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q });
+    for (const sym of syms ?? []) {
+      const desc = descriptorFromUri(sym.location?.uri) ?? (isClassDescriptor(sym.name) ? sym.name : null);
+      if (!desc) continue;
+      rows.push({ label: sym.name ?? desc, onClick: () => void openSessionClass(desc) });
+    }
+  } else if (kind === "constants") {
+    const isInt = /^-?\d+$/.test(q);
+    const params: Record<string, unknown> = isInt ? { value: Number(q) } : { hex: q };
+    const res = await lspRequest<{ items?: Record<string, unknown>[]; nextCursor?: string | null }>(
+      "dexrs/searchConstants",
+      { ...params, limit: 80, cursor: cursor ?? undefined },
+      60_000,
+    );
+    for (const m of res.items ?? []) {
+      rows.push({
+        label: `${String(m.kind ?? "")} ${String(m.targetDescriptor ?? m.member_desc ?? "")}`,
+        sub: typeof m.at === "string" ? `@${m.at}` : undefined,
+      });
+    }
+    nextCursor = res.nextCursor ?? null;
+  } else if (kind === "resources") {
+    const res = await lspRequest<{ items?: { path?: string; name?: string }[]; nextCursor?: string | null }>(
+      "dexrs/searchResources",
+      { query: q, limit: 80, cursor: cursor ?? undefined },
+      60_000,
+    );
+    for (const m of res.items ?? []) {
+      rows.push({ label: m.path ?? m.name ?? "" });
+    }
+    nextCursor = res.nextCursor ?? null;
+  }
+  return { rows, nextCursor };
+}
+
+function appendSearchRows(treeEl: HTMLElement, rows: SearchRow[]): void {
+  for (const r of rows) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tree-file search-result";
+    btn.textContent = r.label + (r.sub ? `  ·  ${r.sub}` : "");
+    btn.title = r.label;
+    if (r.onClick) btn.addEventListener("click", r.onClick);
+    treeEl.appendChild(btn);
+  }
+}
+
+async function loadMoreSearch(): Promise<void> {
+  const treeEl = el<HTMLElement>("browser-tree");
+  if (!searchState?.cursor) return;
+  const cursor = searchState.cursor;
+  try {
+    const page = await fetchSearchPage(searchState.kind, searchState.q, cursor);
+    searchState.cursor = page.nextCursor;
+    appendSearchRows(treeEl, page.rows);
+    addLoadMore(treeEl);
+    if (!page.nextCursor) searchState.cursor = null;
+  } catch (err) {
+    treeEl.insertAdjacentHTML("beforeend", `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`);
+  }
+}
+
+function addLoadMore(treeEl: HTMLElement): void {
+  if (!searchState?.cursor) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ghost-btn small search-more";
+  btn.textContent = t("search.more");
+  btn.addEventListener("click", () => void loadMoreSearch());
+  treeEl.appendChild(btn);
 }
 
 async function runSessionSearch(kind: string, q: string): Promise<void> {
@@ -983,6 +1174,9 @@ function treeEl(): HTMLElement {
 
 function showEmptyCode(): void {
   el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.noSelection")}</span>`;
+  chunkEls = [];
+  searchHits = [];
+  curHit = -1;
   el<HTMLElement>("browser-info").innerHTML = "";
 }
 
@@ -996,6 +1190,7 @@ async function pickAndLoad(): Promise<void> {
 
 export async function loadRoot(dir: string): Promise<void> {
   mode = "dir";
+  show(el<HTMLElement>("tree-type-chips"), true);
   show(el<HTMLElement>("session-search"), false);
   root = dir.replace(/[\\/]+$/, "");
   try {
@@ -1036,6 +1231,15 @@ export async function openLastIfAny(): Promise<boolean> {
 }
 
 export function wireBrowser(): void {
+  el<HTMLElement>("browser-code").addEventListener("scroll", () => scheduleVirtualRender());
+  for (const chip of document.querySelectorAll<HTMLButtonElement>("#tree-type-chips .chip")) {
+    chip.addEventListener("click", () => {
+      dirType = chip.dataset.t ?? "all";
+      for (const c of document.querySelectorAll("#tree-type-chips .chip")) c.classList.remove("active");
+      chip.classList.add("active");
+      renderTree(el<HTMLInputElement>("browser-filter").value);
+    });
+  }
   el<HTMLButtonElement>("btn-open-session").addEventListener("click", () => {
     void (async () => {
       const picked = await open({
