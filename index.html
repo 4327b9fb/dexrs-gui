@@ -320,7 +320,13 @@
               <button id="btn-eval-run" class="primary-btn" type="button" data-i18n="eval.run"></button>
               <button id="btn-eval-close-session" class="ghost-btn" type="button" data-i18n="eval.close"></button>
             </div>
+            <div id="eval-fuel" class="hidden">
+              <span class="ef-label">fuel</span>
+              <div class="ef-bar"><i id="eval-fuel-fill"></i></div>
+              <span class="ef-num mono" id="eval-fuel-num"></span>
+            </div>
             <pre id="eval-result" class="mono eval-result"></pre>
+            <div id="eval-trace-box" class="hidden"></div>
             <div id="eval-extras"></div>
             <details class="outline-box" id="eval-script-box" hidden>
               <summary data-i18n="eval.script"></summary>
