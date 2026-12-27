@@ -1654,7 +1654,7 @@ function renderUnpackReport(rep: UnpackReport, raw: string): void {
 
   // 顶部：标题 + 切换原始 JSON
   const head = document.createElement("div");
-  head.className = "unpack-head";
+  head.className = "flex items-center gap-3 px-1";
   const title = document.createElement("h3");
   title.textContent = t("unpack.title");
   head.appendChild(title);
@@ -1680,7 +1680,7 @@ function renderUnpackReport(rep: UnpackReport, raw: string): void {
 
   // 摘要
   const summary = document.createElement("div");
-  summary.className = "outline-box";
+  summary.className = "outline-box flex flex-col gap-1";
   summary.appendChild(unpackSummaryRow(t("unpack.package"), rep.package_name ?? "—"));
   summary.appendChild(unpackSummaryRow(t("unpack.application"), rep.application_class ?? "—"));
   if (rep.app_component_factory) {

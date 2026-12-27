@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 :root,
 :root[data-theme="dark"] {
 
@@ -1318,17 +1320,6 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.unpack-head {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.unpack-head h3 {
-  margin: 0;
-  font-size: 15px;
 }
 
 .unpack-table {

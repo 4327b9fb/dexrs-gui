@@ -57,7 +57,10 @@
 - [x] 修复：Windows 下 dexrs 版本检测与 tar 解压闪烁命令行窗口（CREATE_NO_WINDOW）
 - [x] eval 全参数补齐：minSdk / maxFuel / maxDepth / caller / captureCalls / setupCalls / httpMocks / vfsSeeds（前端校验 JSON，非空才发送）
 - [x] JS 脚本 CLI 桥接（方案 A，仅 macOS/Linux）：脚本编辑器 → save_eval_script 落盘 → `dexrs eval --input --script --json --dump-artifacts` 任务流式日志 → 打开产物目录；Windows 检测 script_supported=false 显示说明（dexrs --script 结构性不支持 Windows：tmpfs/QuickJS 子进程）
-- [ ] `unpack` 报告（unpack-report.json）结构化展示 — 下一个实现项
+- [x] `unpack` 报告结构化展示：文件浏览打开 unpack-report.json 渲染结构化面板（摘要/状态徽标/入口方法/前置调用/恢复 DEX 表/产物保存/事件/缺失环境，可切换原始 JSON）
+
+## 🎨 技术栈
+- [x] CSS 迁移 Tailwind v4（@tailwindcss/vite 插件 + `@import "tailwindcss"`；preflight 经截图冒烟确认未破坏既有手写组件层；新代码逐步采用 utilities）
 
 ## 🧰 工程化
 - [ ] 应用内检查并更新 dexrs 版本（比对本地与 GitHub latest release，一键升级）— 建议下一个实现
