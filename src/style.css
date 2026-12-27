@@ -1772,3 +1772,9 @@ select:focus {
 .crumb-sep { color: var(--faint); }
 #btn-nav-back, #btn-nav-fwd { flex-shrink: 0; padding: 1px 8px; }
 #btn-nav-back:disabled, #btn-nav-fwd:disabled { opacity: .35; }
+
+/* 光标联动高亮 */
+.code-line.sym-hl {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.code-line.sym-hl .ln { color: var(--accent); }

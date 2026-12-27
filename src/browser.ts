@@ -40,6 +40,53 @@ let sessionPrefix = ""; // 当前包前缀（点分）
 let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
 let curDescriptor = "";
 
+// ---------- 光标符号联动高亮（点击行内 token，同值行高亮） ----------
+let hlToken = "";
+
+function extractHlToken(lineText: string): string | null {
+  // 优先级：寄存器 > 十六进制字面量 > 字符串内容 > 方法/字段名（出现 ≥2 次才值得联动）
+  const m =
+    lineText.match(/\b[vp]\d{1,2}\b/) ||
+    lineText.match(/0x[0-9a-fA-F]{1,8}\b/) ||
+    lineText.match(/"([^"]{2,})"/);
+  if (m) return m[0];
+  const words = lineText.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) ?? [];
+  const counts = new Map<string, number>();
+  for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
+  let best: string | null = null;
+  for (const [w, c] of counts) {
+    if (c >= 2 && (!best || w.length > best.length)) best = w;
+  }
+  return best;
+}
+
+function applyHlToLine(div: HTMLElement, i: number): void {
+  if (!hlToken) return;
+  if ((curLines[i] ?? "").includes(hlToken)) div.classList.add("sym-hl");
+}
+
+function clearHl(): void {
+  el<HTMLElement>("browser-code")
+    .querySelectorAll(".code-line.sym-hl")
+    .forEach((x) => x.classList.remove("sym-hl"));
+}
+
+function applyHlAll(): void {
+  if (!hlToken) return;
+  el<HTMLElement>("browser-code")
+    .querySelectorAll<HTMLElement>(".code-line")
+    .forEach((div) => {
+      const i = Number(div.dataset.i);
+      if ((curLines[i] ?? "").includes(hlToken)) div.classList.add("sym-hl");
+    });
+}
+
+function setHlToken(tok: string | null): void {
+  clearHl();
+  hlToken = tok ?? "";
+  applyHlAll();
+}
+
 // ---------- 导航历史（面包屑 + 前进/后退） ----------
 let navStack: string[] = [];
 let navIdx = -1;
@@ -1400,6 +1447,7 @@ function buildCodeLine(i: number): HTMLElement {
   lc.className = "lc";
   lc.innerHTML = highlightLine(curLines[i], curLang) || "&nbsp;";
   div.append(ln, lc);
+  applyHlToLine(div, i);
   return div;
 }
 
@@ -1476,6 +1524,7 @@ function renderCodeView(): void {
 }
 
 function resetCodeView(): void {
+  hlToken = "";
   searchHits = [];
   curHit = -1;
   el<HTMLElement>("code-search-count").textContent = "";
@@ -2367,6 +2416,20 @@ export function wireBrowser(): void {
   });
   el<HTMLButtonElement>("btn-manifest").addEventListener("click", () => void showManifest());
   el<HTMLButtonElement>("btn-eval").addEventListener("click", () => openEvalModal());
+  const codeEl2 = el<HTMLElement>("browser-code");
+  codeEl2.addEventListener("click", (e) => {
+    const line = (e.target as HTMLElement).closest<HTMLElement>(".code-line");
+    if (!line) {
+      setHlToken(null);
+      return;
+    }
+    const tok = extractHlToken(curLines[Number(line.dataset.i)] ?? "");
+    if (!tok || tok === hlToken) {
+      setHlToken(null);
+      return;
+    }
+    setHlToken(tok);
+  });
   el<HTMLButtonElement>("btn-nav-back").addEventListener("click", () => navBack());
   el<HTMLButtonElement>("btn-nav-fwd").addEventListener("click", () => navForward());
   document.addEventListener("keydown", (e) => {
