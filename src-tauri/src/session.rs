@@ -23,6 +23,10 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
+/// 守护模式：空闲会话保活时长；超过后在下一次打开/关闭时懒回收。
+const IDLE_KEEP_ALIVE: Duration = Duration::from_secs(5 * 60);
+/// 空闲池上限：超过时立即回收最旧的会话进程。
+const IDLE_POOL_MAX: usize = 2;
 const OPEN_PROJECT_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// 一个 LSP 会话（一个 `dexrs lsp` 子进程）。
@@ -32,19 +36,73 @@ pub struct SessionHandle {
     client: LspClient,
     pub input: String,
     pub project_id: Mutex<Option<String>>,
+    /// 复用时重建 SessionInfo 所需的会话元数据
+    pub name: Option<String>,
+    pub input_kind: Option<String>,
+    pub target: Option<String>,
+    pub cache_dir: Option<String>,
+}
+
+/// 空闲会话（session_close 后保活的 LSP 进程），重开同一输入时秒开。
+pub struct IdleSession {
+    /// key = "{input}|{target}"
+    pub key: String,
+    pub handle: Arc<SessionHandle>,
+    pub last_used: std::time::Instant,
 }
 
 pub struct Sessions {
     /// Arc 化以便 async 命令把所有权移入 spawn_blocking 闭包
     pub map: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
+    /// 守护池：已 close 但仍保活的进程
+    pub idle: Arc<Mutex<Vec<IdleSession>>>,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
         Self {
             map: Arc::new(Mutex::new(HashMap::new())),
+            idle: Arc::new(Mutex::new(Vec::new())),
         }
     }
+}
+
+/// 优雅终止一个保活会话。
+fn shutdown_handle(h: &SessionHandle) {
+    let _ = h.client.request("shutdown", Value::Null, Duration::from_secs(3));
+    let _ = h.client.notify("exit", Value::Null);
+}
+
+/// 懒回收：清掉超时的空闲会话；若空闲池超上限，回收最旧的。
+/// 返回被回收的数量。
+fn reap_idle(idle: &Arc<Mutex<Vec<IdleSession>>>) -> usize {
+    let mut pool = idle.lock().unwrap();
+    let mut kept: Vec<IdleSession> = Vec::new();
+    let mut reaped = 0usize;
+    for it in pool.drain(..) {
+        let expired = it.last_used.elapsed() > IDLE_KEEP_ALIVE;
+        let dead = !it.handle.client.is_alive();
+        if expired || dead {
+            shutdown_handle(&it.handle);
+            reaped += 1;
+        } else {
+            kept.push(it);
+        }
+    }
+    while kept.len() > IDLE_POOL_MAX {
+        // 最旧优先
+        let min_idx = kept
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, it)| it.last_used)
+            .map(|(i, _)| i)
+            .unwrap();
+        let old = kept.remove(min_idx);
+        shutdown_handle(&old.handle);
+        reaped += 1;
+    }
+    *pool = kept;
+    reaped
 }
 
 // ---------- 帧协议 ----------
@@ -222,7 +280,8 @@ pub async fn session_open(
     target: Option<String>,
 ) -> Result<SessionInfo, String> {
     let map = sessions.map.clone();
-    tauri::async_runtime::spawn_blocking(move || session_open_impl(&app, &map, &input, target.as_deref()))
+    let idle = sessions.idle.clone();
+    tauri::async_runtime::spawn_blocking(move || session_open_impl(&app, &map, &idle, &input, target.as_deref()))
         .await
         .map_err(|e| format!("会话线程异常退出：{e}"))?
 }
@@ -230,9 +289,42 @@ pub async fn session_open(
 fn session_open_impl(
     app: &AppHandle,
     map: &Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
+    idle: &Arc<Mutex<Vec<IdleSession>>>,
     input: &str,
     target: Option<&str>,
 ) -> Result<SessionInfo, String> {
+    reap_idle(idle);
+    let daemon_key = format!("{}|{}", input, target.unwrap_or("java"));
+
+    // 守护复用：同一输入 + 目标存在保活进程时直接复用，秒开
+    {
+        let mut pool = idle.lock().unwrap();
+        if let Some(pos) = pool.iter().position(|it| it.key == daemon_key) {
+            let mut it = pool.remove(pos);
+            if it.handle.client.is_alive() {
+                let session_id = format!(
+                    "s{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)
+                );
+                let h = it.handle.clone();
+                map.lock().unwrap().insert(session_id.clone(), h);
+                return Ok(SessionInfo {
+                    session_id,
+                    project_id: it.handle.project_id.lock().unwrap().clone(),
+                    name: it.handle.name.clone(),
+                    input_kind: it.handle.input_kind.clone(),
+                    input: it.handle.input.clone(),
+                    cache_dir: it.handle.cache_dir.clone(),
+                    target: it.handle.target.clone(),
+                });
+            }
+            shutdown_handle(&it.handle);
+        }
+    }
+
     let detection = resolve_binary(app, None)?;
     let detection = detection
         .filter(|d| d.found)
@@ -309,6 +401,10 @@ fn session_open_impl(
         client,
         input: input.to_string(),
         project_id: Mutex::new(project_id.clone()),
+        name: name.clone(),
+        input_kind: input_kind.clone(),
+        target: proj.get("target").and_then(Value::as_str).map(str::to_string),
+        cache_dir: Some(cache_dir_str.clone()),
     });
     map.lock().unwrap().insert(session_id.clone(), handle);
 
@@ -372,14 +468,20 @@ pub async fn session_notify(
 #[tauri::command]
 pub async fn session_close_all(sessions: State<'_, Sessions>) -> Result<usize, String> {
     let map = sessions.map.clone();
+    let idle = sessions.idle.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let mut n = 0usize;
         let ids: Vec<String> = map.lock().unwrap().keys().cloned().collect();
-        let n = ids.len();
         for id in ids {
             if let Some(h) = map.lock().unwrap().remove(&id) {
-                let _ = h.client.request("shutdown", Value::Null, Duration::from_secs(3));
-                let _ = h.client.notify("exit", Value::Null);
+                shutdown_handle(&h);
+                n += 1;
             }
+        }
+        let pool = idle.lock().unwrap().drain(..).collect::<Vec<_>>();
+        for it in pool {
+            shutdown_handle(&it.handle);
+            n += 1;
         }
         Ok(n)
     })
@@ -391,17 +493,31 @@ pub async fn session_close_all(sessions: State<'_, Sessions>) -> Result<usize, S
 #[tauri::command]
 pub async fn session_close(sessions: State<'_, Sessions>, session_id: String) -> Result<(), String> {
     let map = sessions.map.clone();
+    let idle = sessions.idle.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let handle = {
             let mut map = map.lock().unwrap();
             map.remove(&session_id)
         };
         if let Some(h) = handle {
-            let _ = h
-                .client
-                .request("shutdown", Value::Null, Duration::from_secs(5));
-            let _ = h.client.notify("exit", Value::Null);
-            drop(h);
+            if h.client.is_alive() {
+                // 守护模式：不关闭进程，转入空闲池（下次打开同一输入秒开）
+                let key = format!(
+                    "{}|{}",
+                    h.input,
+                    h.target.clone().unwrap_or_else(|| "java".into())
+                );
+                {
+                    let mut pool = idle.lock().unwrap();
+                    pool.push(IdleSession {
+                        key,
+                        handle: h,
+                        last_used: std::time::Instant::now(),
+                    });
+                }
+                // reap_idle 内部含上限裁剪；在锁外调用避免重入死锁
+                reap_idle(&idle);
+            }
         }
         Ok(())
     })
