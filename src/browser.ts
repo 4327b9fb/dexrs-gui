@@ -719,7 +719,7 @@ function buildCallGraph(paths: CallPath[]): { nodes: { id: string; label: string
       }
       nodes.get(a)!.count++;
       nodes.get(b)!.count++;
-      const key = `${a}->${b}`;
+      const key = `${a}\u0000${b}`;
       edgeMap.set(key, (edgeMap.get(key) ?? 0) + 1);
       // 层级取最深出现
       const nb = nodes.get(b)!;
@@ -727,7 +727,7 @@ function buildCallGraph(paths: CallPath[]): { nodes: { id: string; label: string
     }
   }
   const edges = [...edgeMap.entries()].map(([k, count]) => {
-    const [from, to] = k.split("->");
+    const [from, to] = k.split("\u0000");
     return { from, to, count };
   });
   return { nodes: [...nodes.values()], edges };
@@ -1067,19 +1067,21 @@ function renderEvalTrace(rep: EvalReport): void {
     const row = document.createElement("div");
     row.className = "tstep";
     const rec = (item ?? {}) as Record<string, unknown>;
-    const kind = typeof rec.kind === "string" ? rec.kind : typeof rec.note === "string" ? rec.note : "";
-    const target = typeof rec.target === "string" ? rec.target : typeof rec.method === "string" ? rec.method : "";
+    // 上游 eval_json.rs trace_entry_to_json: {depth, method, args, outcome}
+    const method = typeof rec.method === "string" ? rec.method : typeof rec.target === "string" ? rec.target : "";
+    const outcome = typeof rec.outcome === "string" ? rec.outcome : typeof rec.note === "string" ? rec.note : typeof rec.kind === "string" ? rec.kind : "";
+    const args = typeof rec.args === "string" ? rec.args : "";
     const depth = typeof rec.depth === "number" ? rec.depth : 0;
-    if (!target && !kind) {
+    if (!method && !outcome) {
       row.textContent = `  ${JSON.stringify(item)}`;
       row.classList.add("show");
       wrap.appendChild(row);
       continue;
     }
-    const badge = kind
-      ? `<span class="tbadge ${/jdk|delegate/i.test(kind) ? "jdk" : /mock/i.test(kind) ? "mock" : ""}">${kind}</span>`
+    const badge = outcome
+      ? `<span class="tbadge ${/jdk|delegate/i.test(outcome) ? "jdk" : /mock/i.test(outcome) ? "mock" : ""}">${outcome}</span>`
       : "";
-    row.innerHTML = `${"&nbsp;".repeat(Math.min(depth, 6) * 2)}${badge}<b>${target || kind}</b>`;
+    row.innerHTML = `${"&nbsp;".repeat(Math.min(depth, 6) * 2)}${badge}<b>${method || outcome}</b>${args ? `<span style="color:var(--faint)"> (${args})</span>` : ""}`;
     wrap.appendChild(row);
     // 依次浮现
     setTimeout(() => row.classList.add("show"), 60 * wrap.querySelectorAll(".tstep").length);
