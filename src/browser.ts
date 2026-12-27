@@ -35,6 +35,9 @@ let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
 let curDescriptor = ""; // 当前查看的类描述符
 let xrefDir = "to"; // 当前 xref 方向
 let codeKind: "smali" | "ir" | "java" = "smali";
+// 已打开类标签（上限 8）
+const openTabs: string[] = [];
+let activeTab = "";
 
 interface PkgEntry {
   name: string;
@@ -280,6 +283,56 @@ function classOfDescriptor(desc: string): string {
   return cls.replace(/@.*$/, "");
 }
 
+function addTab(descriptor: string): void {
+  if (!openTabs.includes(descriptor)) {
+    openTabs.push(descriptor);
+    if (openTabs.length > 8) openTabs.shift();
+  }
+  activeTab = descriptor;
+  renderTabs();
+}
+
+function closeTab(descriptor: string): void {
+  const i = openTabs.indexOf(descriptor);
+  if (i < 0) return;
+  openTabs.splice(i, 1);
+  if (activeTab === descriptor) {
+    const next = openTabs[Math.min(i, openTabs.length - 1)];
+    activeTab = "";
+    renderTabs();
+    if (next) void openSessionClass(next);
+    else resetCodeView(), showEmptyCode();
+  } else {
+    renderTabs();
+  }
+}
+
+function renderTabs(): void {
+  const bar = el<HTMLElement>("code-tabs");
+  bar.innerHTML = "";
+  show(bar, mode === "session" && openTabs.length > 0);
+  for (const d of openTabs) {
+    const tab = document.createElement("div");
+    tab.className = `code-tab${d === activeTab ? " active" : ""}`;
+    const label = document.createElement("span");
+    label.className = "code-tab-label";
+    label.textContent = d.slice(1, -1).split("/").pop() ?? d;
+    label.title = d;
+    const x = document.createElement("span");
+    x.className = "code-tab-x";
+    x.textContent = "×";
+    x.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTab(d);
+    });
+    tab.append(label, x);
+    tab.addEventListener("click", () => {
+      if (d !== activeTab) void openSessionClass(d);
+    });
+    bar.appendChild(tab);
+  }
+}
+
 function setKindButtons(): void {
   for (const k of ["smali", "ir", "java"] as const) {
     el<HTMLElement>(`code-kind-${k}`).classList.toggle("active", codeKind === k);
@@ -332,6 +385,7 @@ async function openSessionClass(descriptor: string): Promise<void> {
     return;
   }
   curDescriptor = descriptor;
+  addTab(descriptor);
   if (codeKind === "java") {
     void openSessionJava(descriptor);
     return;
@@ -349,6 +403,51 @@ async function openSessionClass(descriptor: string): Promise<void> {
     void renderXrefs();
   } catch (err) {
     codeEl.innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
+  }
+}
+
+interface OutlineEntry {
+  name?: string;
+  descriptor?: string;
+  typeDescriptor?: string;
+  protoDescriptor?: string;
+  hasCode?: boolean;
+}
+
+async function renderOutline(infoEl: HTMLElement): Promise<void> {
+  let fields: OutlineEntry[] = [];
+  let methods: OutlineEntry[] = [];
+  try {
+    const res = await lspRequest<{ fields?: OutlineEntry[]; methods?: OutlineEntry[] }>(
+      "dexrs/outline",
+      { descriptor: curDescriptor },
+      60_000,
+    );
+    fields = res.fields ?? [];
+    methods = res.methods ?? [];
+  } catch {
+    /* 大纲失败不影响其余面板 */
+  }
+  const entry = (e: OutlineEntry, cls: string) =>
+    `<button type="button" class="xref-row mono outline-entry ${cls}" data-desc="${e.descriptor ?? ""}">` +
+    `${e.name ?? "?"}` +
+    (e.protoDescriptor ? ` <span class="xref-at">${e.protoDescriptor}</span>` : "") +
+    (e.typeDescriptor ? ` <span class="xref-at">${e.typeDescriptor}</span>` : "") +
+    `</button>`;
+  const html =
+    `<details class="outline-box" open><summary class="info-k">${t("outline.title")}` +
+    ` · ${t("outline.methods")} ${methods.length} · ${t("outline.fields")} ${fields.length}</summary>` +
+    (methods.length || fields.length
+      ? methods.map((m) => entry(m, "outline-method")).join("") +
+        fields.map((f) => entry(f, "outline-field")).join("")
+      : `<p class="hint">${t("outline.empty")}</p>`) +
+    `</details>`;
+  infoEl.insertAdjacentHTML("afterbegin", html);
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".outline-method")) {
+    b.addEventListener("click", () => {
+      const d = b.dataset.desc ?? "";
+      if (d.includes("->")) void openSessionClass(d); // 方法描述符 → 方法级反汇编
+    });
   }
 }
 
@@ -403,6 +502,61 @@ async function renderXrefs(): Promise<void> {
       if (d && !d.includes("->")) void openSessionClass(d);
     });
   }
+  void renderOutline(infoEl);
+}
+
+interface ManifestInfo {
+  package?: string;
+  versionName?: string;
+  versionCode?: number | string;
+  minSdk?: number | string;
+  targetSdk?: number | string;
+  permissions?: string[];
+  components?: { name?: string; kind?: string; exported?: boolean }[];
+}
+
+async function showManifest(): Promise<void> {
+  if (!sessionId) return;
+  try {
+    const res = await lspRequest<{ manifest?: ManifestInfo | Record<string, unknown> }>(
+      "dexrs/manifest",
+      {},
+      60_000,
+    );
+    const m = res.manifest;
+    if (!m || typeof m !== "object") {
+      el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("search.noResult")}</span>`;
+      return;
+    }
+    const rec = m as Record<string, unknown>;
+    const lines: string[] = [];
+    const pkg = String(rec["package"] ?? rec["pkg"] ?? "");
+    const verName = String(rec["versionName"] ?? rec["version_name"] ?? "?");
+    const verCode = String(rec["versionCode"] ?? rec["version_code"] ?? "?");
+    if (pkg) lines.push(`# ${t("manifest.summary", { pkg, name: verName, code: verCode })}`);
+    if (rec["minSdk"] !== undefined) lines.push(`# minSdk=${rec["minSdk"]} targetSdk=${rec["targetSdk"] ?? "?"}`);
+    const perms = (rec["permissions"] ?? rec["usesPermissions"]) as string[] | undefined;
+    if (perms?.length) {
+      lines.push("", `# ${t("manifest.permissions")}`);
+      for (const p of perms) lines.push(`uses-permission: ${p}`);
+    }
+    const comps = (rec["components"] ?? rec["appComponents"]) as ManifestInfo["components"] | undefined;
+    if (comps?.length) {
+      lines.push("", `# ${t("manifest.components")}`);
+      for (const c of comps) {
+        lines.push(`${c.kind ?? "component"}: ${c.name ?? "?"}${c.exported ? " [exported]" : ""}`);
+      }
+    }
+    // 兜底：字段名与预期不符时直接铺 JSON
+    if (lines.length <= 2) lines.push(JSON.stringify(rec, null, 2));
+    curLang = "xml";
+    curLines = lines;
+    curDescriptor = "";
+    resetCodeView();
+    appendCodeChunk();
+  } catch (err) {
+    el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
+  }
 }
 
 /** 主界面「交互分析」入口 */
@@ -432,8 +586,12 @@ async function openSession(input: string): Promise<void> {
     mode = "session";
     show(el<HTMLElement>("session-search"), true);
     show(el<HTMLElement>("code-kind"), true);
+    show(el<HTMLElement>("btn-manifest"), true);
     codeKind = "smali";
     setKindButtons();
+    openTabs.length = 0;
+    activeTab = "";
+    renderTabs();
     resetCodeView();
     showEmptyCode();
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
@@ -888,6 +1046,7 @@ export function wireBrowser(): void {
       if (picked) await openSession(picked as string);
     })();
   });
+  el<HTMLButtonElement>("btn-manifest").addEventListener("click", () => void showManifest());
   el<HTMLButtonElement>("btn-open-export").addEventListener("click", () => void pickAndLoad());
   el<HTMLInputElement>("browser-filter").addEventListener("input", (e) => {
     renderTree((e.target as HTMLInputElement).value);

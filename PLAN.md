@@ -26,7 +26,7 @@
 - [x] serve 会话管理：Rust 端 LSP 客户端（`dexrs lsp` stdio、Content-Length 帧、JSON-RPC id 关联、服务端请求回 null、shutdown/exit 生命周期），全部移入 spawn_blocking；命令 `session_open` / `session_request` / `session_close`；离线集成测试（UnixStream mock 服务端）覆盖帧协议、生命周期与并发关联
 - [x] 会话模式浏览：`dexrs/listPackages` 钻取包树 + `workspace/symbol` 类列表 + `dexrs/smali` 类反汇编 + `dexrs/references` 交叉引用（to/from 切换、点击跳转类）
 - [x] 会话搜索面板：字符串（含解密串、点击查看引用位置并跳类）/ 符号 / 常量（整数与 hex 字节）/ 资源
-- [ ] 虚拟滚动 + 按需反编译（dexrs/ir、缓冲反编译）
+- [ ] 虚拟滚动（现有分块渲染兜底）
 - [ ] 左栏：按类/资源/字符串分组
 - [ ] 中栏：代码视图（smali / Java / Kotlin 三态切换、语法高亮、行内 R.* 注释）
 - [ ] 右栏：方法信息 / 交叉引用（xref）/ 字符串表

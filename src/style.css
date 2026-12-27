@@ -1090,3 +1090,58 @@ select:focus {
   background: var(--accent);
   color: #fff;
 }
+
+.code-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.code-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px 6px 0 0;
+  background: var(--panel);
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.code-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.code-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-tab-x {
+  opacity: 0.7;
+}
+
+.code-tab-x:hover {
+  opacity: 1;
+}
+
+.outline-box {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+}
+
+.outline-box summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.outline-entry {
+  border-bottom: none;
+}
