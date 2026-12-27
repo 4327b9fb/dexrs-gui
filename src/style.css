@@ -1362,3 +1362,150 @@ select:focus {
 .status-warn {
   background: color-mix(in srgb, #f5a623 24%, transparent);
 }
+
+
+/* ---------- 响应式适配 ---------- */
+
+/* 中屏：收紧间距，双列卡片转单列 */
+@media (max-width: 720px) {
+  #topbar {
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .lang-label {
+    display: none;
+  }
+
+  .bin-status {
+    max-width: 150px;
+  }
+
+  #topbar {
+    flex-wrap: wrap;
+  }
+
+  .topbar-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+
+  .panel {
+    padding: 12px;
+  }
+
+  .analysis-paths {
+    grid-template-columns: 1fr;
+  }
+
+  .command-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 8px;
+  }
+
+  #browser-head {
+    flex-wrap: wrap;
+  }
+
+  #browser-head > button {
+    flex: 1 1 auto;
+    white-space: nowrap;
+  }
+
+  #browser-root {
+    flex: 1 1 100%;
+    order: 3;
+  }
+
+  .session-search {
+    flex-wrap: wrap;
+  }
+
+  .session-search select,
+  .session-search input {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .modal-card {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 24px);
+    padding: 12px;
+  }
+
+  .eval-grid {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .eval-grid .field-label {
+    padding-top: 4px;
+    color: var(--muted);
+  }
+
+  .eval-mock-row {
+    flex-wrap: wrap;
+  }
+
+  .eval-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dropzone {
+    padding: 18px 12px;
+  }
+
+  .unpack-table th,
+  .unpack-table td {
+    max-width: 180px;
+  }
+}
+
+/* 小屏：手机竖屏 / 极窄窗口 */
+@media (max-width: 480px) {
+  .brand-name {
+    font-size: 14px;
+  }
+
+  .bin-status {
+    max-width: 110px;
+  }
+
+  #topbar .topbar-right select {
+    max-width: 96px;
+  }
+
+  .command-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .modal-head h2 {
+    font-size: 15px;
+  }
+
+  .view-tabs {
+    gap: 4px;
+  }
+
+  .view-tab {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  #browser-head > button {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .caller-row {
+    flex-direction: column;
+  }
+
+  .unpack-table th,
+  .unpack-table td {
+    max-width: 140px;
+    padding: 3px 6px;
+  }
+}
