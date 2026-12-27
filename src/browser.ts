@@ -24,6 +24,40 @@ let root = "";
 let entries: TreeEntry[] = [];
 let loaded = false;
 
+// ---------- 会话模式状态 ----------
+type BrowserMode = "dir" | "session";
+let mode: BrowserMode = "dir";
+let sessionId = "";
+let sessionPrefix = ""; // 当前包前缀（点分）
+let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
+let curDescriptor = ""; // 当前查看的类描述符
+let xrefDir = "to"; // 当前 xref 方向
+
+interface PkgEntry {
+  name: string;
+  classCount: number;
+  methodCount: number;
+}
+interface SymItem {
+  name: string;
+  kind?: number;
+  location?: { uri: string };
+}
+interface XrefItem {
+  kind: string;
+  targetDescriptor: string;
+  at: string | null;
+}
+
+async function lspRequest<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
+  return invoke<T>("session_request", {
+    sessionId,
+    method,
+    params: params as object,
+    timeoutMs: timeoutMs ?? null,
+  });
+}
+
 // 当前打开文件的状态
 let curLines: string[] = [];
 let curLang = "plain";
@@ -125,7 +159,178 @@ function sortedDirs(node: DirNode): [string, DirNode][] {
   return [...node.dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
+// ---------- 会话模式：包树 / 类 / smali / xref ----------
+
+function renderSessionTree(filter: string): void {
+  const treeEl = el<HTMLElement>("browser-tree");
+  treeEl.innerHTML = "";
+  el<HTMLElement>("browser-root").textContent = `[${t("browser.sessionMode")}] ${sessionPkgRoot}`;
+
+  // 上一级
+  if (sessionPrefix) {
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "tree-file";
+    back.textContent = t("browser.pkgBack");
+    back.addEventListener("click", () => {
+      const parts = sessionPrefix.replace(/\.$/, "").split(".");
+      parts.pop();
+      renderSessionTree(el<HTMLInputElement>("browser-filter").value);
+    });
+    treeEl.appendChild(back);
+  }
+  const f = filter.trim().toLowerCase();
+  void (async () => {
+    try {
+      const res = await lspRequest<{ packages: PkgEntry[] }>("dexrs/listPackages", {
+        prefix: sessionPrefix || undefined,
+        depth: 1,
+        limit: 300,
+      });
+      const pkgs = (res.packages ?? []).filter((p) =>
+        f ? p.name.toLowerCase().includes(f) : true,
+      );
+      for (const pkg of pkgs) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tree-file tree-pkg";
+        btn.textContent = `📁 ${pkg.name.split(".").pop() ?? pkg.name}`;
+        btn.title = `${pkg.name} · ${t("browser.pkgClassCount", { n: String(pkg.classCount) })}`;
+        btn.addEventListener("click", () => {
+          sessionPrefix = `${pkg.name}.`;
+          el<HTMLInputElement>("browser-filter").value = "";
+          renderSessionTree(el<HTMLInputElement>("browser-filter").value);
+        });
+        treeEl.appendChild(btn);
+      }
+      // 当前包下的类（workspace/symbol，查询包名）
+      const q = sessionPrefix.replace(/\.$/, "");
+      if (q) {
+        const syms = await lspRequest<SymItem[]>("workspace/symbol", { query: q });
+        for (const sym of syms ?? []) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tree-file tree-class";
+          const label = sym.name?.startsWith("L") ? sym.name.slice(1).replace(/;$/, "").split("/").pop()! : sym.name;
+          btn.textContent = `🅒 ${label}`;
+          btn.title = sym.name;
+          btn.dataset.descriptor = sym.name?.startsWith("L")
+            ? sym.name
+            : `L${q.replace(/\./g, "/")}/${label};`;
+          btn.addEventListener("click", () => {
+            void openSessionClass((btn as HTMLElement).dataset.descriptor ?? sym.name);
+          });
+          treeEl.appendChild(btn);
+        }
+      }
+      if (treeEl.querySelectorAll(".tree-file").length === 0) {
+        treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.noMatch")}</div>`;
+      }
+    } catch (err) {
+      treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.loadFail", { err: String(err) })}</div>`;
+    }
+  })();
+}
+
+async function openSessionClass(descriptor: string): Promise<void> {
+  curDescriptor = descriptor;
+  try {
+    const res = await lspRequest<{ text: string }>(
+      "dexrs/smali",
+      { descriptor, format: "smali" },
+      120_000,
+    );
+    curLang = "smali";
+    curLines = (res.text ?? "").split("\n");
+    resetCodeView();
+    appendCodeChunk();
+    void renderXrefs();
+  } catch (err) {
+    el<HTMLElement>("browser-code").innerHTML = `<span class="tok-cmt">${t("browser.loadFail", { err: String(err) })}</span>`;
+  }
+}
+
+async function renderXrefs(): Promise<void> {
+  const infoEl = el<HTMLElement>("browser-info");
+  const rows: [string, string][] = [
+    [t("browser.stats.class"), curDescriptor],
+  ];
+  let xrefs: XrefItem[] = [];
+  try {
+    const res = await lspRequest<{ items: XrefItem[] }>(
+      "dexrs/references",
+      { target: curDescriptor, direction: xrefDir, limit: 80 },
+      60_000,
+    );
+    xrefs = res.items ?? [];
+  } catch {
+    /* xref 失败不影响概要展示 */
+  }
+  const xrefHtml = xrefs.length
+    ? xrefs
+        .map(
+          (x) =>
+            `<button type="button" class="xref-row mono" data-desc="${x.targetDescriptor}">` +
+            `<span class="xref-kind">${x.kind}</span> ${x.targetDescriptor}` +
+            (x.at ? ` <span class="xref-at">@${x.at}</span>` : "") +
+            `</button>`,
+        )
+        .join("")
+    : `<p class="hint">${t("browser.xrefNone")}</p>`;
+  infoEl.innerHTML =
+    `<div class="xref-head">` +
+    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "to" ? "active" : ""}" data-d="to">${t("browser.xrefTo")}</button>` +
+    `<button type="button" class="ghost-btn small xref-dir ${xrefDir === "from" ? "active" : ""}" data-d="from">${t("browser.xrefFrom")}</button>` +
+    `</div>` +
+    rows
+      .map(
+        ([k, v]) =>
+          `<div class="info-row"><span class="info-k">${k}</span><span class="info-v mono">${v}</span></div>`,
+      )
+      .join("") +
+    xrefHtml;
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-dir")) {
+    b.addEventListener("click", () => {
+      xrefDir = b.dataset.d ?? "to";
+      void renderXrefs();
+    });
+  }
+  for (const b of infoEl.querySelectorAll<HTMLButtonElement>(".xref-row")) {
+    b.addEventListener("click", () => {
+      const d = b.dataset.desc ?? "";
+      if (d && !d.includes("->")) void openSessionClass(d);
+    });
+  }
+}
+
+async function openSession(input: string): Promise<void> {
+  const treeEl = el<HTMLElement>("browser-tree");
+  if (sessionId) {
+    void invoke("session_close", { sessionId }).catch(() => undefined);
+    sessionId = "";
+  }
+  treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionLoading")}</div>`;
+  try {
+    const info = await invoke<{ session_id: string; input: string }>("session_open", { input });
+    sessionId = info.session_id;
+    sessionPkgRoot = info.input;
+    sessionPrefix = "";
+    xrefDir = "to";
+    curDescriptor = "";
+    mode = "session";
+    resetCodeView();
+    showEmptyCode();
+    renderSessionTree(el<HTMLInputElement>("browser-filter").value);
+  } catch (err) {
+    treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionOpenFail", { err: String(err) })}</div>`;
+  }
+}
+
 function renderTree(filter: string): void {
+  if (mode === "session") {
+    renderSessionTree(filter);
+    return;
+  }
   const treeEl = el<HTMLElement>("browser-tree");
   treeEl.innerHTML = "";
   if (!loaded) {
@@ -374,6 +579,7 @@ async function pickAndLoad(): Promise<void> {
 }
 
 export async function loadRoot(dir: string): Promise<void> {
+  mode = "dir";
   root = dir.replace(/[\\/]+$/, "");
   try {
     entries = await invoke<TreeEntry[]>("list_source_tree", { root });
@@ -413,6 +619,16 @@ export async function openLastIfAny(): Promise<boolean> {
 }
 
 export function wireBrowser(): void {
+  el<HTMLButtonElement>("btn-open-session").addEventListener("click", () => {
+    void (async () => {
+      const picked = await open({
+        directory: false,
+        multiple: false,
+        filters: [{ name: "APK / DEX", extensions: ["apk", "dex", "jar"] }],
+      });
+      if (picked) await openSession(picked as string);
+    })();
+  });
   el<HTMLButtonElement>("btn-open-export").addEventListener("click", () => void pickAndLoad());
   el<HTMLInputElement>("browser-filter").addEventListener("input", (e) => {
     renderTree((e.target as HTMLInputElement).value);

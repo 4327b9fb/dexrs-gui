@@ -13,7 +13,7 @@
 - [x] 多语言（zh-CN / en-US）、主题（auto / light / dark）
 - [x] 五平台 CI（Windows MSI+NSIS+便携版、macOS dmg×2、Linux deb/rpm/AppImage）
 
-## 🚧 阶段二 · 三栏代码浏览器（进行中）
+## 🚧 阶段二 · 三栏代码浏览器 + serve 会话（进行中）
 
 - [ ] 基于 `dexrs serve` 守护模式的会话管理（打开 APK 时按需拉起、退出回收）
 - [x] 左栏：类树（目录折叠、增量搜索过滤）
@@ -23,6 +23,10 @@
 - [x] 入口：任务完成后一键「在浏览器中打开」输出目录，或手动选择目录（记住上次路径）
 
 （以下为本阶段后续项）
+- [x] serve 会话管理：Rust 端 LSP 客户端（`dexrs lsp` stdio、Content-Length 帧、JSON-RPC id 关联、服务端请求回 null、shutdown/exit 生命周期），全部移入 spawn_blocking；命令 `session_open` / `session_request` / `session_close`；离线集成测试（UnixStream mock 服务端）覆盖帧协议、生命周期与并发关联
+- [x] 会话模式浏览：`dexrs/listPackages` 钻取包树 + `workspace/symbol` 类列表 + `dexrs/smali` 类反汇编 + `dexrs/references` 交叉引用（to/from 切换、点击跳转类）
+- [ ] 字符串/资源/常量搜索面板（searchStrings / searchConstants / searchResources）
+- [ ] 虚拟滚动 + 按需反编译（dexrs/ir、缓冲反编译）
 - [ ] 左栏：按类/资源/字符串分组
 - [ ] 中栏：代码视图（smali / Java / Kotlin 三态切换、语法高亮、行内 R.* 注释）
 - [ ] 右栏：方法信息 / 交叉引用（xref）/ 字符串表

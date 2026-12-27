@@ -1,5 +1,6 @@
 mod binary;
 mod browser;
+mod session;
 mod settings;
 mod tasks;
 
@@ -7,6 +8,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool, Mutex};
 
 use tasks::TaskHandle;
+
+/// LSP 会话注册表（session.rs）
+#[derive(Default)]
+pub struct Sessions {
+    pub map: std::sync::Mutex<HashMap<String, Arc<session::SessionHandle>>>,
+}
 
 #[derive(Default)]
 pub struct RunningTasks {
@@ -26,6 +33,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(RunningTasks::default())
+        .manage(Sessions::default())
         .manage(DownloadCancel::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
@@ -38,6 +46,9 @@ pub fn run() {
             browser::read_source_file,
             tasks::run_dexrs,
             tasks::cancel_dexrs,
+            session::session_open,
+            session::session_request,
+            session::session_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running dexrs-gui");
