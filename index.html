@@ -15,7 +15,8 @@
           <span class="brand-name">Dexrs GUI</span>
         </div>
         <nav class="view-tabs" role="tablist">
-          <button id="tab-wizard" class="view-tab active" type="button" data-view="wizard" data-i18n="view.wizard"></button>
+          <button id="tab-home" class="view-tab active" type="button" data-view="home" data-i18n="view.home"></button>
+          <button id="tab-wizard" class="view-tab" type="button" data-view="wizard" data-i18n="view.wizard"></button>
           <button id="tab-browser" class="view-tab" type="button" data-view="browser" data-i18n="view.browser"></button>
         </nav>
         <div class="topbar-right">
@@ -55,7 +56,30 @@
         </div>
       </nav>
 
+      <div id="no-dexrs-banner" class="hidden">
+        <span class="nd-ic">⚠️</span>
+        <span data-i18n="home.noDexrs"></span>
+        <span class="nd-sp"></span>
+        <button id="btn-home-dl" class="primary-btn" type="button" data-i18n="home.download"></button>
+        <button id="btn-home-useexisting" class="ghost-btn" type="button" data-i18n="home.useExisting"></button>
+      </div>
       <main id="layout">
+        <section id="home-view" class="panel">
+          <div class="home-actions" id="home-actions">
+            <button id="btn-home-apk" class="primary-btn" type="button" data-i18n="home.openApk"></button>
+            <button id="btn-home-dir" class="ghost-btn" type="button" data-i18n="home.openDir"></button>
+            <button id="btn-home-eval" class="ghost-btn" type="button" data-i18n="home.eval"></button>
+            <button id="btn-home-recent" class="ghost-btn" type="button" data-i18n="home.recent"></button>
+          </div>
+          <div class="home-recent">
+            <div class="home-recent-head">
+              <span class="home-h" data-i18n="home.recentList"></span>
+              <input id="home-filter" type="text" data-i18n-placeholder="home.filterPh" autocomplete="off" />
+            </div>
+            <div class="rlist" id="home-recent-list"></div>
+            <div id="home-empty" class="home-empty hidden" data-i18n="home.empty"></div>
+          </div>
+        </section>
         <section id="browser-view" class="panel hidden">
           <div id="browser-head">
             <button id="btn-open-session" class="ghost-btn" type="button" data-i18n="browser.openSession"></button>
@@ -180,6 +204,13 @@
 
 
       </main>
+      <div id="statusbar">
+        <span id="sb-dexrs"></span>
+        <span id="sb-session"></span>
+        <span id="sb-mcp" class="hidden"></span>
+        <span class="sb-sp"></span>
+        <span id="sb-msg"></span>
+      </div>
 
       <!-- Download progress dialog -->
       <div id="mcp-modal" class="modal hidden" role="dialog" aria-modal="true">

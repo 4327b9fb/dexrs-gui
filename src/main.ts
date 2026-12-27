@@ -4,7 +4,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad } from "./browser";
+import { wireBrowser, openLastIfAny, openOutputDir, openSessionInput, pickAndLoad, hasActiveSession, sessionStatusText } from "./browser";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -44,13 +44,15 @@ function $<T extends HTMLElement>(id: string): T {
 function show(el: HTMLElement, on = true): void {
   el.classList.toggle("hidden", !on);
 }
-type ViewId = "wizard" | "browser";
+type ViewId = "home" | "wizard" | "browser";
 function switchView(view: ViewId): void {
+  show($<HTMLElement>("home-view"), view === "home");
   show($<HTMLElement>("wizard"), view === "wizard");
   show($<HTMLElement>("browser-view"), view === "browser");
-  for (const id of ["tab-wizard", "tab-browser"]) {
+  for (const id of ["tab-home", "tab-wizard", "tab-browser"]) {
     el(id).classList.toggle("active", id === `tab-${view}`);
   }
+  if (view === "home") renderHome();
 }
 function el(id: string): HTMLElement {
   const e = document.getElementById(id);
@@ -154,6 +156,100 @@ function pushRecent(task: RecentTask): void {
   localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 30)));
   renderRecent();
 }
+// ---------- 首页 ----------
+function renderHome(): void {
+  renderHomeRecent();
+  renderHomeStatus();
+}
+
+function homeStatusMark(s: RecentTask["status"]): string {
+  if (s === "success") return t("recent.success");
+  if (s === "cancelled") return t("recent.cancelled");
+  return t("recent.fail");
+}
+
+function renderHomeRecent(): void {
+  const box = $<HTMLElement>("home-recent-list");
+  const empty = $<HTMLElement>("home-empty");
+  const f = ($<HTMLInputElement>("home-filter").value || "").trim().toLowerCase();
+  const list = loadRecent().filter((task) => {
+    if (!f) return true;
+    const hay = `${task.file} ${task.cmdId}`.toLowerCase();
+    return hay.includes(f);
+  });
+  box.innerHTML = "";
+  const anyTask = loadRecent().length > 0;
+  show(empty, list.length === 0);
+  if (!anyTask) {
+    // 完全空态：提示文案 + 虚线框
+    empty.textContent = t("home.empty");
+    return;
+  }
+  for (const task of list) {
+    const row = document.createElement("div");
+    row.className = "rrow";
+    const ic = document.createElement("span");
+    ic.className = "ic";
+    ic.textContent = task.status === "success" ? "📦" : task.status === "fail" ? "❌" : "⚙️";
+    const t = document.createElement("div");
+    t.className = "rt";
+    const b = document.createElement("b");
+    b.textContent = task.file.split(/[\\/]/).pop() ?? task.file;
+    const sub = document.createElement("span");
+    sub.textContent = `${task.cmdId} · ${task.outputDirUsed ?? task.outputDir ?? ""}`;
+    t.append(b, sub);
+    const tags = document.createElement("div");
+    tags.className = "rtags";
+    const st = document.createElement("span");
+    st.className = `hst ${task.status === "success" ? "ok" : task.status === "fail" ? "fail" : "cancel"}`;
+    st.textContent = homeStatusMark(task.status);
+    tags.append(st);
+    const time = document.createElement("span");
+    time.className = "htime";
+    time.textContent = task.time;
+    row.append(ic, t, tags, time);
+    row.title = `${task.file}\n${task.time} · ${homeStatusMark(task.status)}`;
+    row.addEventListener("click", () => {
+      state.file = task.file;
+      state.cmdId = task.cmdId;
+      state.values = task.values ?? {};
+      state.outputDir = task.outputDir ?? "";
+      state.extra = task.extra ?? "";
+      renderFile();
+      renderCommands();
+      renderParamForm();
+      switchView("wizard");
+    });
+    box.appendChild(row);
+  }
+}
+
+function renderHomeStatus(): void {
+  // dexrs 状态：胶囊 + 横幅
+  const d = lastDetection;
+  const sbDexrs = $<HTMLElement>("sb-dexrs");
+  const banner = $<HTMLElement>("no-dexrs-banner");
+  if (!d) {
+    sbDexrs.innerHTML = `<i class="sb-dot off"></i>${t("bin.detecting")}`;
+    show(banner, false);
+    return;
+  }
+  if (d.found) {
+    const { text } = binStatusText(d);
+    sbDexrs.innerHTML = `<i class="sb-dot up"></i>${text}`;
+    show(banner, false);
+  } else {
+    sbDexrs.innerHTML = `<i class="sb-dot warn2"></i>dexrs ${t("bin.notfound")}`;
+    show(banner, true);
+  }
+  // 会话状态
+  const sbSess = $<HTMLElement>("sb-session");
+  sbSess.innerHTML = hasActiveSession()
+    ? `<i class="sb-dot up"></i>${t("home.sessionAlive", { n: sessionStatusText() ?? "" })}`
+    : `<i class="sb-dot off"></i>${t("home.sessionNone")}`;
+  $<HTMLElement>("sb-msg").textContent = d.found ? t("home.statusBar.ready") : t("home.statusBar.waitEnv");
+}
+
 function statusMark(s: RecentTask["status"]): string {
   if (s === "success") return t("recent.success");
   if (s === "cancelled") return t("recent.cancelled");
@@ -208,6 +304,7 @@ function renderBinStatus(): void {
   const { text, cls } = binStatusText(lastDetection);
   el.className = `bin-status ${cls}`;
   el.textContent = text;
+  renderHomeStatus();
 }
 
 async function refreshBinStatus(custom?: string | null): Promise<Detection> {
@@ -605,6 +702,42 @@ async function doTestProxy(): Promise<void> {
   }
 }
 
+// ---------- home ----------
+function wireHome(): void {
+  el("tab-home").addEventListener("click", () => {
+    switchView(el("tab-home").dataset.view as ViewId);
+  });
+  $<HTMLButtonElement>("btn-home-apk").addEventListener("click", () => {
+    void (async () => {
+      await pickFile();
+      if (state.file) switchView("wizard");
+    })();
+  });
+  $<HTMLButtonElement>("btn-home-dir").addEventListener("click", () => {
+    void (async () => {
+      await pickAndLoad();
+      switchView("browser");
+    })();
+  });
+  $<HTMLButtonElement>("btn-home-eval").addEventListener("click", () => {
+    if (!hasActiveSession()) {
+      switchView("browser");
+      return;
+    }
+    document.dispatchEvent(new CustomEvent("dexrs-gui:open-eval"));
+  });
+  $<HTMLButtonElement>("btn-home-recent").addEventListener("click", () => {
+    show($<HTMLElement>("recent-modal"), true);
+  });
+  $<HTMLInputElement>("home-filter").addEventListener("input", () => renderHomeRecent());
+  $<HTMLButtonElement>("btn-home-dl").addEventListener("click", () => void doDownload());
+  $<HTMLButtonElement>("btn-home-useexisting").addEventListener("click", () => {
+    void openSettings();
+  });
+  // init 时默认首页；后台预载上次浏览目录
+  switchView("home");
+}
+
 // ---------- file picking ----------
 async function pickFile(): Promise<void> {
   const sel = await open({
@@ -663,8 +796,6 @@ function wire(): void {
   document.addEventListener("dexrs-gui:switch-view", (e) => {
     switchView((e as CustomEvent<string>).detail as ViewId);
   });
-  void openLastIfAny();
-
   // language & theme
   renderLangSelect();
   renderThemeSelect();
@@ -811,6 +942,11 @@ function wire(): void {
     closeMenus();
     void doDownload();
   });
+
+  // ---------- 首页 ----------
+  wireHome();
+  document.addEventListener("dexrs-gui:session-changed", () => renderHomeStatus());
+  void openLastIfAny();
 
   // 检查 dexrs 更新：有新版直接进入下载流程
   $<HTMLButtonElement>("menu-check-update").addEventListener("click", () => {

@@ -1140,6 +1140,21 @@ async function initScriptTab(): Promise<void> {
 }
 
 /** 主界面「交互分析」入口 */
+/** 首页状态栏：是否存在活跃 LSP 会话 */
+export function hasActiveSession(): boolean {
+  return sessionId !== "";
+}
+
+/** 首页状态栏：会话摘要（无会话返回 null） */
+export function sessionStatusText(): string | null {
+  if (!sessionId) return null;
+  return sessionPkgRoot.split(/[\\/]/).pop() ?? sessionPkgRoot;
+}
+
+function notifySessionChanged(): void {
+  document.dispatchEvent(new CustomEvent("dexrs-gui:session-changed"));
+}
+
 export async function openSessionInput(input: string): Promise<void> {
   await openSession(input);
 }
@@ -1150,6 +1165,7 @@ async function openSession(input: string): Promise<void> {
     void invoke("session_close", { sessionId }).catch(() => undefined);
     sessionId = "";
     show(el<HTMLSelectElement>("project-select"), false);
+    notifySessionChanged();
   }
   treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionLoading")}</div>`;
   try {
@@ -1185,6 +1201,7 @@ async function openSession(input: string): Promise<void> {
     showEmptyCode();
     renderSessionTree(el<HTMLInputElement>("browser-filter").value);
     void initProjectSwitcher();
+    notifySessionChanged();
   } catch (err) {
     treeEl.innerHTML = `<div class="browser-empty hint">${t("browser.sessionOpenFail", { err: String(err) })}</div>`;
   }
@@ -2268,6 +2285,9 @@ export function wireBrowser(): void {
   });
   el<HTMLButtonElement>("btn-manifest").addEventListener("click", () => void showManifest());
   el<HTMLButtonElement>("btn-eval").addEventListener("click", () => openEvalModal());
+  document.addEventListener("dexrs-gui:open-eval", () => {
+    if (sessionId) openEvalModal();
+  });
   el<HTMLButtonElement>("btn-close-eval").addEventListener("click", () => show(el<HTMLElement>("eval-modal"), false));
   el<HTMLButtonElement>("btn-eval-run").addEventListener("click", () => void runEval());
   el<HTMLButtonElement>("btn-eval-close-session").addEventListener("click", () => void closeEvalSession());
