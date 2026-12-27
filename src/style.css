@@ -1941,3 +1941,14 @@ select:focus {
 
 .tbadge.jdk { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .tbadge.mock { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+
+/* ---------- 调用链图 ---------- */
+.callgraph { cursor: default; }
+.callgraph .cgedge { stroke: var(--border2); fill: none; }
+.callgraph .cgedge.hot { stroke: var(--accent); }
+.callgraph .cgnode rect { fill: var(--panel2); stroke: var(--border2); }
+.callgraph .cgnode.hot rect { stroke: var(--accent); fill: var(--accent-dim); }
+.callgraph .cgnode { cursor: pointer; }
+.callgraph .cgnode:hover rect { stroke: var(--accent); }
+.callgraph .cgnode text { fill: var(--fg); font-size: 11px; font-family: var(--mono); }
+.callgraph .cgnode .cg-sub { fill: var(--accent); font-size: 9px; }

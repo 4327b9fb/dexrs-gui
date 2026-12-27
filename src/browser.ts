@@ -689,6 +689,118 @@ interface CallSite {
   invokeKind?: string;
 }
 
+// ---------- 调用链 SVG 可视化 ----------
+
+interface CallSite {
+  callerDescriptor?: string;
+  calleeDescriptor?: string;
+  offset?: string;
+  invokeKind?: string;
+}
+
+interface CallPath {
+  depth?: number;
+  steps?: CallSite[];
+}
+
+/** 从路径集合构建分层图：层 = 路径步序，节点去重按调用次数加权 */
+function buildCallGraph(paths: CallPath[]): { nodes: { id: string; label: string; count: number; layer: number }[]; edges: { from: string; to: string; count: number }[] } {
+  const nodes = new Map<string, { id: string; label: string; count: number; layer: number }>();
+  const edgeMap = new Map<string, number>();
+  for (const p of paths) {
+    const steps = p.steps ?? [];
+    for (let i = 0; i < steps.length; i++) {
+      const a = steps[i].callerDescriptor ?? "?";
+      const b = steps[i].calleeDescriptor ?? "?";
+      for (const d of [a, b]) {
+        if (!nodes.has(d)) {
+          nodes.set(d, { id: d, label: shortCallLabel(d), count: 0, layer: i });
+        }
+      }
+      nodes.get(a)!.count++;
+      nodes.get(b)!.count++;
+      const key = `${a}->${b}`;
+      edgeMap.set(key, (edgeMap.get(key) ?? 0) + 1);
+      // 层级取最深出现
+      const nb = nodes.get(b)!;
+      nb.layer = Math.max(nb.layer, i + 1);
+    }
+  }
+  const edges = [...edgeMap.entries()].map(([k, count]) => {
+    const [from, to] = k.split("->");
+    return { from, to, count };
+  });
+  return { nodes: [...nodes.values()], edges };
+}
+
+function shortCallLabel(descriptor: string): string {
+  // Lcom/example/secret/Crypto;->decrypt(...) → Crypto.decrypt
+  const m = descriptor.match(/L([^;]+);->([^()]+)/);
+  if (!m) return descriptor.slice(0, 22);
+  const cls = m[1].split("/").pop() ?? m[1];
+  return `${cls}.${m[2]}`;
+}
+
+function renderCallGraphSvg(paths: CallPath[]): string {
+  const { nodes, edges } = buildCallGraph(paths);
+  if (nodes.length === 0) return "";
+  // 按层分组布局：每层垂直排列，层间水平推进
+  const layers = new Map<number, typeof nodes>();
+  for (const n of nodes) {
+    const arr = layers.get(n.layer) ?? [];
+    arr.push(n);
+    layers.set(n.layer, arr);
+  }
+  const sorted = [...layers.keys()].sort((a, b) => a - b);
+  const W = Math.max(560, sorted.length * 170);
+  const rowH = 56;
+  const maxRows = Math.max(...sorted.map((l) => (layers.get(l) ?? []).length));
+  const H = Math.max(200, maxRows * rowH + 40);
+  const pos = new Map<string, { x: number; y: number }>();
+  sorted.forEach((layer, li) => {
+    const arr = layers.get(layer)!;
+    // 热点（调用次数高）排前
+    arr.sort((a, b) => b.count - a.count);
+    arr.forEach((n, ri) => {
+      pos.set(n.id, { x: 90 + li * ((W - 180) / Math.max(1, sorted.length - 1 || 1)), y: 30 + ri * rowH });
+    });
+  });
+  const maxEdge = Math.max(...edges.map((e) => e.count), 1);
+  const edgeSvg = edges
+    .map((e) => {
+      const a = pos.get(e.from);
+      const b = pos.get(e.to);
+      if (!a || !b) return "";
+      const hot = e.count === maxEdge;
+      const w = 1 + (e.count / maxEdge) * 3.5;
+      return `<path class="cgedge${hot ? " hot" : ""}" marker-end="url(#cg-arrow${hot ? "h" : ""})" stroke-width="${w.toFixed(1)}" d="M${a.x} ${a.y} C ${(a.x + b.x) / 2} ${a.y}, ${(a.x + b.x) / 2} ${b.y}, ${b.x} ${b.y}"/>`;
+    })
+    .join("");
+  const maxCount = Math.max(...nodes.map((n) => n.count), 1);
+  const nodeSvg = nodes
+    .map((n) => {
+      const p = pos.get(n.id)!;
+      const hot = n.count === maxCount;
+      return `<g class="cgnode${hot ? " hot" : ""}" data-desc="${n.id}" transform="translate(${p.x},${p.y})">
+        <rect x="-70" y="-16" rx="8" width="140" height="32"/>
+        <text y="4" text-anchor="middle">${escapeHtml(n.label)}</text>
+        ${hot ? `<text y="-22" text-anchor="middle" class="cg-sub">×${n.count}</text>` : ""}
+      </g>`;
+    })
+    .join("");
+  return `<svg class="callgraph" viewBox="0 0 ${W} ${H}" width="100%" style="max-height:${H}px">
+    <defs>
+      <marker id="cg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--border2)"/></marker>
+      <marker id="cg-arrowh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--accent)"/></marker>
+    </defs>
+    ${edgeSvg}${nodeSvg}
+  </svg>`;
+}
+
+function escapeHtml(x: string): string {
+  return x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 /** 调用面板：调用点（findCalls）+ 调用链搜索（findCallPath） */
 function renderCallsBlock(infoEl: HTMLElement): void {
   const isMethod = curDescriptor.includes("->");
@@ -755,24 +867,38 @@ function renderCallsBlock(infoEl: HTMLElement): void {
           120_000,
         );
         const paths = res.paths ?? [];
-        box.innerHTML = paths.length
-          ? paths
-              .map((p) =>
-                p.steps
-                  .map(
-                    (st, idx) =>
-                      `<button type="button" class="xref-row mono call-site" data-desc="${st.callerDescriptor ?? ""}">` +
-                      `${"· ".repeat(idx)}${st.callerDescriptor ?? ""} → ${st.calleeDescriptor ?? ""} @${st.offset ?? "?"}` +
-                      `</button>`,
-                  )
-                  .join("") + `<div class="hint">--- depth ${p.depth} ---</div>`,
-              )
-              .join("")
-          : `<p class="hint">${t("calls.none")}</p>` +
+        if (paths.length) {
+          const svg = renderCallGraphSvg(paths);
+          const list = paths
+            .map((p) =>
+              p.steps
+                .map(
+                  (st, idx) =>
+                    `<button type="button" class="xref-row mono call-site" data-desc="${st.callerDescriptor ?? ""}">` +
+                    `${"· ".repeat(idx)}${st.callerDescriptor ?? ""} → ${st.calleeDescriptor ?? ""} @${st.offset ?? "?"}` +
+                    `</button>`,
+                )
+                .join(""),
+            )
+            .join("");
+          box.innerHTML =
+            svg +
+            `<details class="outline-box"><summary>${t("calls.textList")}</summary>${list}</details>` +
             (res.visitedNodes ? `<p class="hint">${t("calls.visited", { n: String(res.visitedNodes) })}</p>` : "");
+        } else {
+          box.innerHTML =
+            `<p class="hint">${t("calls.none")}</p>` +
+            (res.visitedNodes ? `<p class="hint">${t("calls.visited", { n: String(res.visitedNodes) })}</p>` : "");
+        }
         for (const b of box.querySelectorAll<HTMLButtonElement>(".call-site")) {
           b.addEventListener("click", () => {
             const d = b.dataset.desc ?? "";
+            if (d) void openSessionClass(classOfDescriptor(d));
+          });
+        }
+        for (const g of box.querySelectorAll<SVGGElement>(".cgnode")) {
+          g.addEventListener("click", () => {
+            const d = g.dataset.desc ?? "";
             if (d) void openSessionClass(classOfDescriptor(d));
           });
         }
