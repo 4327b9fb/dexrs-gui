@@ -38,7 +38,73 @@ let sessionProjectId = "";
 let sessionCacheDir = "";
 let sessionPrefix = ""; // 当前包前缀（点分）
 let sessionPkgRoot = ""; // 包根（首个 openProject 的包前缀）
-let curDescriptor = ""; // 当前查看的类描述符
+let curDescriptor = "";
+
+// ---------- 导航历史（面包屑 + 前进/后退） ----------
+let navStack: string[] = [];
+let navIdx = -1;
+let navFwd: string[] = [];
+let navJumping = false;
+
+function classCrumbs(descriptor: string): { label: string; full: string; isClass: boolean }[] {
+  const inner = descriptor.slice(1, -1); // com/example/secret/Crypto
+  const parts = inner.split("/");
+  const out: { label: string; full: string; isClass: boolean }[] = [];
+  for (let i = 0; i < parts.length - 1; i++) {
+    out.push({ label: parts[i], full: parts.slice(0, i + 1).join("."), isClass: false });
+  }
+  out.push({ label: parts[parts.length - 1] ?? descriptor, full: descriptor, isClass: true });
+  return out;
+}
+
+function updateNavUI(): void {
+  const bar = el<HTMLElement>("nav-crumbs");
+  const back = el<HTMLButtonElement>("btn-nav-back");
+  const fwd = el<HTMLButtonElement>("btn-nav-fwd");
+  const path = el<HTMLElement>("nav-crumb-path");
+  show(bar, mode === "session" && navStack.length > 0);
+  back.disabled = navIdx <= 0;
+  fwd.disabled = navFwd.length === 0;
+  const cur = navIdx >= 0 ? navStack[navIdx] : "";
+  path.innerHTML = classCrumbs(cur)
+    .map((c) =>
+      c.isClass
+        ? `<span class="crumb cur">${c.label}</span>`
+        : `<span class="crumb link" data-pkg="${c.full}">${c.label}</span>`,
+    )
+    .join('<span class="crumb-sep">/</span>');
+  path.querySelectorAll<HTMLElement>(".crumb.link").forEach((elm) => {
+    elm.addEventListener("click", () => {
+      sessionPrefix = `${elm.dataset.pkg}.`;
+      el<HTMLInputElement>("browser-filter").value = "";
+      renderSessionTree("");
+    });
+  });
+}
+
+function navBack(): void {
+  if (navIdx <= 0) return;
+  navFwd.push(navStack[navIdx]);
+  navIdx--;
+  navJumping = true;
+  void openSessionClass(navStack[navIdx]).finally(() => {
+    navJumping = false;
+    updateNavUI();
+  });
+}
+
+function navForward(): void {
+  const next = navFwd.pop();
+  if (!next) return;
+  navStack = navStack.slice(0, navIdx + 1);
+  navStack.push(next);
+  navIdx = navStack.length - 1;
+  navJumping = true;
+  void openSessionClass(next).finally(() => {
+    navJumping = false;
+    updateNavUI();
+  });
+} // 当前查看的类描述符
 let xrefDir = "to"; // 当前 xref 方向
 let codeKind: "smali" | "ir" | "java" = "smali";
 // 已打开类标签（上限 8）
@@ -392,6 +458,15 @@ async function openSessionClass(descriptor: string): Promise<void> {
   }
   curDescriptor = descriptor;
   addTab(descriptor);
+  if (!navJumping) {
+    navStack = navStack.slice(0, navIdx + 1);
+    if (navStack[navIdx] !== descriptor) {
+      navStack.push(descriptor);
+      navIdx = navStack.length - 1;
+      navFwd = [];
+    }
+  }
+  if (mode === "session") updateNavUI();
   if (codeKind === "java") {
     void openSessionJava(descriptor);
     return;
@@ -1194,6 +1269,9 @@ async function openSession(input: string): Promise<void> {
     show(el<HTMLElement>("tree-type-chips"), false);
     codeKind = "smali";
     setKindButtons();
+    navStack = [];
+    navIdx = -1;
+    navFwd = [];
     openTabs.length = 0;
     activeTab = "";
     renderTabs();
@@ -2223,6 +2301,10 @@ export async function pickAndLoad(): Promise<void> {
 export async function loadRoot(dir: string): Promise<void> {
   mode = "dir";
   show(el<HTMLSelectElement>("project-select"), false);
+  show(el<HTMLElement>("nav-crumbs"), false);
+  navStack = [];
+  navIdx = -1;
+  navFwd = [];
   show(el<HTMLElement>("tree-type-chips"), true);
   show(el<HTMLElement>("session-search"), false);
   root = dir.replace(/[\\/]+$/, "");
@@ -2285,6 +2367,18 @@ export function wireBrowser(): void {
   });
   el<HTMLButtonElement>("btn-manifest").addEventListener("click", () => void showManifest());
   el<HTMLButtonElement>("btn-eval").addEventListener("click", () => openEvalModal());
+  el<HTMLButtonElement>("btn-nav-back").addEventListener("click", () => navBack());
+  el<HTMLButtonElement>("btn-nav-fwd").addEventListener("click", () => navForward());
+  document.addEventListener("keydown", (e) => {
+    if (!sessionId) return;
+    if ((e.altKey || e.metaKey) && e.key === "ArrowLeft") {
+      e.preventDefault();
+      navBack();
+    } else if ((e.altKey || e.metaKey) && e.key === "ArrowRight") {
+      e.preventDefault();
+      navForward();
+    }
+  });
   document.addEventListener("dexrs-gui:open-eval", () => {
     if (sessionId) openEvalModal();
   });

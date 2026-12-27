@@ -1739,3 +1739,36 @@ select:focus {
   }
   .railbtn .tip { display: none !important; }
 }
+
+/* ---------- 导航面包屑 ---------- */
+#nav-crumbs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel2);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#nav-crumbs::-webkit-scrollbar { display: none; }
+
+#nav-crumb-path {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.crumb { color: var(--muted); }
+.crumb.cur { color: var(--fg); font-weight: 600; }
+.crumb.link { color: var(--accent); cursor: pointer; }
+.crumb.link:hover { text-decoration: underline dotted; }
+.crumb-sep { color: var(--faint); }
+#btn-nav-back, #btn-nav-fwd { flex-shrink: 0; padding: 1px 8px; }
+#btn-nav-back:disabled, #btn-nav-fwd:disabled { opacity: .35; }
